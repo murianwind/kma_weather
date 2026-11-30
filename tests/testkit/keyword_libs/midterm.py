@@ -40,7 +40,7 @@ def query(world):
 
 @keyword("발표_회차_시각을_확인한다", library=LIB)
 def assert_base_hour(world, 시):
-    """현재 시각 기준 중기예보 발표 회차의 시(06 또는 18)가 기대와 같은지 확인한다."""
+    """현재 시각 기준 중기예보 발표 회차의 시(하루 1회라 항상 18)가 기대와 같은지 확인한다."""
     assert world.api._get_mid_base_dt(world.now).hour == 시
 
 
@@ -65,10 +65,11 @@ def assert_first_requests_use_base(world):
     assert [tm for _, tm in world.requests[:2]] == [expected, expected]
 
 
-@keyword("재시도_발표시각은_다음으로_끝난다", library=LIB)
-def assert_retry_base_suffix(world, 끝자리):
-    """첫 두 호출 이후(재시도) 요청 중 하나 이상의 발표시각이 지정한 끝자리(예: 1800, 0600)로 끝나는지 확인한다."""
-    assert any(tm.endswith(끝자리) for _, tm in world.requests[2:])
+@keyword("재시도_발표일은_다음과_같다", library=LIB)
+def assert_retry_base_date(world, 월일):
+    """재시도 요청(첫 두 호출 이후)의 발표시각이 2026년 지정한 월일(MMDD)의 18시(2026MMDD1800)인지 확인한다."""
+    expected = f"2026{월일}1800"
+    assert [tm for _, tm in world.requests[2:4]] == [expected, expected]
 
 
 @keyword("정상_값을_돌려준다", library=LIB)

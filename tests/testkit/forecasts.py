@@ -56,10 +56,11 @@ def wrap_mid(item):
     return {"response": {"body": {"items": {"item": [item]}}}}
 
 
-def mid_response(tm_fc, start_idx=3, end_idx=10, rn_am=None, rn_pm=None):
+def mid_response(tm_fc, start_idx=3, end_idx=10, rn_am=None, rn_pm=None, rn_day=None):
     """중기예보 (기온, 육상, 발표시각). 기온은 최고 20+n / 최저 5+n, 날씨는 n 이 짝수면 맑음·홀수면 흐림.
 
-    rn_am / rn_pm 을 주면 모든 n 에 같은 오전/오후 강수확률(rnSt{n}Am/Pm)을 넣는다.
+    rn_am / rn_pm 을 주면 모든 n 에 같은 오전/오후 강수확률(rnSt{n}Am/Pm)을, rn_day 를 주면
+    오전·오후 구분 없는 하루 강수확률(rnSt{n}, 8일 뒤부터 이렇게 옴)을 넣는다.
     """
     ta, land = {}, {}
     for n in range(start_idx, end_idx + 1):
@@ -70,6 +71,8 @@ def mid_response(tm_fc, start_idx=3, end_idx=10, rn_am=None, rn_pm=None):
             land[f"rnSt{n}Am"] = str(rn_am)
         if rn_pm is not None:
             land[f"rnSt{n}Pm"] = str(rn_pm)
+        if rn_day is not None:
+            land[f"rnSt{n}"] = str(rn_day)
     return wrap_mid(ta), wrap_mid(land), tm_fc
 
 

@@ -44,6 +44,16 @@ def mid_with_rain(world, am, pm):
     world.mid = mid_response(NOW, start_idx=4, end_idx=4, rn_am=am, rn_pm=pm)
 
 
+@given(parsers.parse("8일 뒤 중기예보에 오전·오후 구분 없는 강수확률 {day_value:d}이 있다"))
+def mid_with_day_rain(world, day_value):
+    world.mid = mid_response(NOW, start_idx=8, end_idx=8, rn_day=day_value)
+
+
+@given(parsers.parse("4일 뒤 중기예보에 오전 강수확률 {am:d}, 오후 강수확률 {pm:d}, 하루 강수확률 {day_value:d}이 있다"))
+def mid_with_all_rain(world, am, pm, day_value):
+    world.mid = mid_response(NOW, start_idx=4, end_idx=4, rn_am=am, rn_pm=pm, rn_day=day_value)
+
+
 @given("4일 뒤 중기예보에 강수확률 필드가 없다")
 def mid_without_rain(world):
     world.mid = mid_response(NOW, start_idx=4, end_idx=4)
