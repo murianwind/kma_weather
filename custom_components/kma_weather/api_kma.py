@@ -1808,9 +1808,13 @@ class KMAWeatherAPI:
                         wf_pm = self._translate_mid_condition_kor(
                             mid_land.get(f"wf{mid_day_idx}Pm") or mid_land.get(f"wf{mid_day_idx}")
                         )
-                        # 중기예보도 강수확률(rnSt{n}Am/Pm) 필드를 API가 실제로 제공함
+                        # 중기예보도 강수확률 필드를 API가 실제로 제공함: 7일 뒤까지는 오전/오후
+                        # (rnSt{n}Am/Pm), 8일 뒤부터는 구분 없는 하루 값(rnSt{n}) 하나
+                        pop_day = _safe_float(mid_land.get(f"rnSt{mid_day_idx}"))
                         pop_am = _safe_float(mid_land.get(f"rnSt{mid_day_idx}Am"))
                         pop_pm = _safe_float(mid_land.get(f"rnSt{mid_day_idx}Pm"))
+                        pop_am = pop_day if pop_am is None else pop_am
+                        pop_pm = pop_day if pop_pm is None else pop_pm
                 elif i <= 5 and d_str in forecast_map:
                     short_temps = [
                         _safe_float(v.get("TMP"))
