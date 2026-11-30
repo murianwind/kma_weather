@@ -1,6 +1,6 @@
 """데이터 드리븐: 예보 병합 — 표(tests/data_driven/cases/*.csv|yaml)만 고치면 케이스가 늘어난다.
 
-  mid_base_time.csv             중기예보 발표 회차(tmFc) 결정 — 06:30/18:30 경계
+  mid_base_time.csv             중기예보 발표 회차(tmFc) 결정 — 하루 1회(18시), 18:30 경계
   forecast_boundary_times.csv   하루 24시간 갱신 + 회차 전환 전후에 D+3/D+4 가 비지 않는가
   rain_start_time.csv           강수 시작 시각 문구
   sky_pty_condition.csv         하늘상태 × 강수형태 → 날씨 상태

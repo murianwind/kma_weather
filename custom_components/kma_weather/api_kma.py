@@ -791,13 +791,11 @@ class KMAWeatherAPI:
         return data
 
     def _get_mid_base_dt(self, now: datetime) -> datetime:
+        """중기예보 발표 기준 시각(tmFc). 2026.11.27. 부터 하루 1회(18시)만 발표되므로
+        발표 지연 30분을 반영해 가장 최근의 18시 회차를 돌려준다."""
         effective = now - timedelta(minutes=30)
-        if effective.hour < 6:
-            return (effective - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
-        elif effective.hour < 18:
-            return effective.replace(hour=6, minute=0, second=0, microsecond=0)
-        else:
-            return effective.replace(hour=18, minute=0, second=0, microsecond=0)
+        base = effective.replace(hour=18, minute=0, second=0, microsecond=0)
+        return base if effective.hour >= 18 else base - timedelta(days=1)
 
     async def _get_mid_term(
         self, now: datetime, reg_id_temp: str, reg_id_land: str
@@ -836,11 +834,7 @@ class KMAWeatherAPI:
             return len(items) > 0
 
         if not _is_valid(results[0]) or not _is_valid(results[1]):
-            prev_dt = (
-                (tm_fc_dt - timedelta(days=1)).replace(hour=18)
-                if tm_fc_dt.hour == 6
-                else tm_fc_dt.replace(hour=6)
-            )
+            prev_dt = tm_fc_dt - timedelta(days=1)  # 직전 회차 = 하루 전 18시
             _LOGGER.warning(
                 "중기예보 최신(%s) 응답이 비어있습니다. 이전 시각(%s)으로 재시도합니다.",
                 base, prev_dt.strftime("%Y%m%d%H%M"),
