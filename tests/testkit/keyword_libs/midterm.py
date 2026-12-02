@@ -15,15 +15,14 @@ UNSUBSCRIBED = {"response": {"header": {"resultCode": "30"}}}
 
 @keyword("중기예보를_준비한다", library=LIB)
 def prepare(world, 월, 일, 시, 분, 응답="정상"):
-    """2026년 월/일 시:분 시점의 중기예보 조회를 준비하고 가짜 응답을 정한다: 정상 / 빈응답 / 미신청 / 두번빈응답후정상."""
+    """2026년 월/일 시:분 시점의 중기예보 조회를 준비하고 가짜 응답을 정한다: 정상 / 빈응답 / 미신청."""
     world.api = make_api()
     world.now = kst(2026, 월, 일, 시, 분)
     world.requests = []
 
     async def fake_fetch(url, params, **_kwargs):
         world.requests.append((url, params.get("tmFc", "")))
-        count = len(world.requests)
-        if 응답 == "빈응답" or (응답 == "두번빈응답후정상" and count <= 2):
+        if 응답 == "빈응답":
             return EMPTY
         if 응답 == "미신청":
             return UNSUBSCRIBED
@@ -65,17 +64,11 @@ def assert_first_requests_use_base(world):
     assert [tm for _, tm in world.requests[:2]] == [expected, expected]
 
 
-@keyword("재시도_발표일은_다음과_같다", library=LIB)
-def assert_retry_base_date(world, 월일):
-    """재시도 요청(첫 두 호출 이후)의 발표시각이 2026년 지정한 월일(MMDD)의 18시(2026MMDD1800)인지 확인한다."""
-    expected = f"2026{월일}1800"
-    assert [tm for _, tm in world.requests[2:4]] == [expected, expected]
-
-
-@keyword("정상_값을_돌려준다", library=LIB)
-def assert_values_present(world):
-    """기온과 육상 응답이 모두 값이 있는(None 이 아닌) 상태로 돌아왔는지 확인한다."""
-    assert world.result[0] is not None and world.result[1] is not None
+@keyword("모든_호출은_계산한_회차로만_나갔다", library=LIB)
+def assert_only_computed_base(world):
+    """모든 요청(기온·육상)이 현재 시각 기준 발표 회차(YYYYMMDDHHMM) 하나로만 나갔는지(이전 회차 재시도 없음) 확인한다."""
+    expected = world.api._get_mid_base_dt(world.now).strftime("%Y%m%d%H%M")
+    assert {tm for _, tm in world.requests} == {expected}
 
 
 @keyword("발표_시각은_돌려준다", library=LIB)

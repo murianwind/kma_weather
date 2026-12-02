@@ -1,4 +1,6 @@
 """예보 병합 키워드: 단기·중기 수신이 성공/실패를 오갈 때 캐시로 D+3/D+4 가 유지되는지 확인한다."""
+import logging
+
 from testkit.factories import kst
 from testkit.forecasts import (
     daily_entry, make_api, mid_response, short_four_slots, twice_daily_entry)
@@ -39,3 +41,29 @@ def assert_ten_empty_days(world):
     """일 예보 항목은 10개로 유지되지만 받은 데이터가 없어 모든 날의 최고기온이 비어 있는지 확인한다."""
     daily = world.result["weather"]["forecast_daily"]
     assert len(daily) == 10 and all(entry["native_temperature"] is None for entry in daily)
+
+
+@keyword("시각을_바꾼다", library=LIB)
+def move_time(world, 일, 시, 분):
+    """같은 API 객체(캐시 유지)로 2026-04 일 시:분 시점으로 시계를 옮긴다 (예: 하루가 지나 새 중기예보 회차가 된 때)."""
+    world.now = kst(2026, 4, 일, 시, 분)
+
+
+@keyword("중기예보_캐시_발표시각을_확인한다", library=LIB)
+def assert_mid_cache_base(world, 발표시각):
+    """캐시된 중기예보의 발표 시각(YYYYMMDDHHMM)이 기대와 같은지 확인한다."""
+    assert world.api._cache_mid_tm_fc_dt.strftime("%Y%m%d%H%M") == 발표시각
+
+
+@keyword("경고_로그가_없다", library=LIB)
+def assert_no_warning(world):
+    """WARNING 이상 로그가 하나도 남지 않았는지 확인한다."""
+    assert [r.getMessage() for r in world.caplog.records if r.levelno >= logging.WARNING] == []
+
+
+@keyword("중기예보_경고_로그가_한_번_남았다", library=LIB)
+def assert_one_mid_warning(world):
+    """중기예보 수신 실패 WARNING 이 정확히 한 번 남았는지 확인한다."""
+    warnings = [r for r in world.caplog.records if r.levelno >= logging.WARNING and "중기예보" in r.getMessage()]
+    assert len(warnings) == 1
+
