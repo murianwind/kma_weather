@@ -35,6 +35,7 @@ _MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
 # 존을 벗어난 직후 오래된(존 안에서 멈춘) 데이터를 보지 않도록 한 번 갱신한다.
 _EXIT_WAIT = timedelta(minutes=5)   # 위치 흔들림 방지 대기
 _SCHEDULED_MINUTE = 15              # 정기 업데이트 시각(매시 :15)
+_MID_CACHE_MAX_AGE = timedelta(days=3)  # 이보다 오래된 저장 중기예보는 복구하지 않음
 
 def _is_mobile_entity(entity_id: str | None) -> bool:
     """location_entity가 device_tracker 또는 person 도메인인지 확인한다."""
@@ -169,6 +170,12 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
 
         self._station_store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_station_cache")
         self._station_store_loaded = False
+
+        # 중기예보는 하루 1회(18시)만 발표되고 발표 직후 한동안은 조회가 비므로,
+        # 재시작해도 직전 발표를 이어받도록 저장해 둔다.
+        self._mid_store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_mid_cache")
+        self._mid_store_loaded = False
+        self._mid_saved_tm_fc: str | None = None  # 마지막으로 저장소에 쓴 발표 시각 (같은 발표는 다시 쓰지 않음)
 
         # 첫 업데이트(재시작)는 pause_zones를 무시하고 항상 데이터를 가져옴
         self._update_reason = "재시작"
@@ -548,6 +555,53 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
             except Exception as e:
                 _LOGGER.debug("측정소 캐시 저장 실패 (무시): %s", e)
 
+    async def _restore_mid_cache(self):
+        """
+        재시작 시 직전 중기예보 캐시를 복구한다. 새 발표가 올라오기 전(18~19시대)에 재시작해도
+        먼 날짜 예보가 비지 않게 한다. 이미 새로 받은 캐시가 있거나 너무 오래된(>3일) 저장본은 쓰지 않는다.
+        """
+        if self._mid_store_loaded:
+            return
+        try:
+            stored = await self._mid_store.async_load()
+            if stored and stored.get("ta") and stored.get("land") and self.api._cache_mid_tm_fc_dt is None:
+                tm_fc = datetime.strptime(stored["tm_fc"], "%Y%m%d%H%M").replace(tzinfo=self.api.tz)
+                if datetime.now(self.api.tz) - tm_fc <= _MID_CACHE_MAX_AGE:
+                    self.api._cache_mid_ta = stored["ta"]
+                    self.api._cache_mid_land = stored["land"]
+                    self.api._cache_mid_tm_fc_dt = tm_fc
+                    self._mid_saved_tm_fc = stored["tm_fc"]
+                    _LOGGER.debug("중기예보 캐시 복구: tmFc=%s", stored["tm_fc"])
+        except Exception as e:
+            _LOGGER.debug("중기예보 캐시 복구 실패 (무시): %s", e)
+        self._mid_store_loaded = True
+
+    async def _save_mid_cache(self):
+        """받은 중기예보를 저장한다. 발표가 바뀐 때만 쓴다(하루 한 번 안팎)."""
+        api = self.api
+        if api._cache_mid_tm_fc_dt is None:
+            return
+        tm_fc = api._cache_mid_tm_fc_dt.strftime("%Y%m%d%H%M")
+        if tm_fc == self._mid_saved_tm_fc:
+            return
+        try:
+            await self._mid_store.async_save(
+                {"tm_fc": tm_fc, "ta": api._cache_mid_ta, "land": api._cache_mid_land})
+            self._mid_saved_tm_fc = tm_fc
+        except Exception as e:
+            _LOGGER.debug("중기예보 캐시 저장 실패 (무시): %s", e)
+
+    async def _clear_mid_cache(self):
+        """중기예보 캐시를 메모리와 저장소에서 함께 비운다 (API 미신청/중지 감지 시)."""
+        self.api._cache_mid_ta = {}
+        self.api._cache_mid_land = {}
+        self.api._cache_mid_tm_fc_dt = None
+        self._mid_saved_tm_fc = None
+        try:
+            await self._mid_store.async_save({})
+        except Exception as e:
+            _LOGGER.debug("중기예보 캐시 비우기 실패 (무시): %s", e)
+
     def _update_daily_temperatures(self, forecast_map: dict) -> bool:
         now = datetime.now(self.api.tz)
         today_str, today_date = now.strftime("%Y%m%d"), now.date()
@@ -646,6 +700,7 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
                 await self._restore_daily_temps()
                 await self._restore_api_calls()
                 await self._restore_station_cache()
+                await self._restore_mid_cache()
 
                 # pause_zones 판단 전에 현재 이유를 먼저 저장
                 _reason = getattr(self, "_update_reason", "자동 업데이트")
@@ -692,9 +747,7 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
                     which = "단기예보" if short_unsub else "중기예보"
                     _LOGGER.warning("핵심 API 미신청/중지 감지 [%s] → 캐시 초기화 및 업데이트 중단", which)
                     self.api._cache_forecast_map = {}
-                    self.api._cache_mid_ta = {}
-                    self.api._cache_mid_land = {}
-                    self.api._cache_mid_tm_fc_dt = None
+                    await self._clear_mid_cache()
                     self._daily_date = self._daily_max_temp = self._daily_min_temp = None
                     self._wf_am_today = self._wf_pm_today = None
                     shared = self._shared_counts
@@ -767,6 +820,7 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
                 await self._save_approved_apis()
                 await self._save_api_calls()
                 await self._save_station_cache()
+                await self._save_mid_cache()
                 return new_data
 
             except Exception as exc:

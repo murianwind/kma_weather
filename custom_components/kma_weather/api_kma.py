@@ -833,16 +833,9 @@ class KMAWeatherAPI:
             items = res.get("response", {}).get("body", {}).get("items", {}).get("item", [])
             return len(items) > 0
 
-        if not _is_valid(results[0]) or not _is_valid(results[1]):
-            prev_dt = tm_fc_dt - timedelta(days=1)  # 직전 회차 = 하루 전 18시
-            _LOGGER.warning(
-                "중기예보 최신(%s) 응답이 비어있습니다. 이전 시각(%s)으로 재시도합니다.",
-                base, prev_dt.strftime("%Y%m%d%H%M"),
-            )
-            retry_results = await _fetch_both(prev_dt.strftime("%Y%m%d%H%M"))
-            if _is_valid(retry_results[0]) and _is_valid(retry_results[1]):
-                return (retry_results[0], retry_results[1], prev_dt)
-
+        # 빈 응답이어도 하루 전 회차로 재시도하지 않는다: 기상청은 새 18시 발표가 나오면 이전 발표를
+        # 지우고 새 발표는 조금 늦게 올라오므로(그 사이는 어느 회차도 없음) 재시도는 의미가 없다.
+        # 호출자가 직전 캐시를 계속 쓰고, 다음 갱신에서 같은 회차를 다시 시도한다.
         r0 = results[0] if not isinstance(results[0], Exception) else None
         r1 = results[1] if not isinstance(results[1], Exception) else None
         if _is_valid(r0) and _is_valid(r1):
@@ -1615,10 +1608,16 @@ class KMAWeatherAPI:
             self._cache_mid_tm_fc_dt = new_tm_fc_dt
             _LOGGER.debug("중기예보 캐시 갱신: tmFc=%s", new_tm_fc_dt.strftime("%Y%m%d%H%M"))
         else:
-            _LOGGER.warning(
-                "중기예보 수신 실패 또는 빈 응답 → 캐시 재사용 (tmFc=%s)",
-                self._cache_mid_tm_fc_dt.strftime("%Y%m%d%H%M")
-                if self._cache_mid_tm_fc_dt else "없음",
+            # 새 발표(18시) 직후 한동안은 응답이 비는 것이 정상이다 → 직전 발표 캐시를 쓰고 다음 갱신에서
+            # 다시 시도한다 (INFO). 캐시가 없거나 발표를 하루 넘게 놓쳤으면 문제이므로 WARNING.
+            cached = self._cache_mid_tm_fc_dt
+            level = (logging.INFO if cached and new_tm_fc_dt - cached <= timedelta(days=1)
+                     else logging.WARNING)
+            _LOGGER.log(
+                level,
+                "중기예보 수신 전이거나 빈 응답 → 캐시 재사용 (캐시 tmFc=%s, 요청 tmFc=%s), 다음 갱신에서 다시 시도",
+                cached.strftime("%Y%m%d%H%M") if cached else "없음",
+                new_tm_fc_dt.strftime("%Y%m%d%H%M"),
             )
 
         mid_ta = self._cache_mid_ta

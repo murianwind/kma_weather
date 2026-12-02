@@ -1,5 +1,5 @@
-"""BDD: 재시작 후에도 이어지는 오늘 기온과 측정소 정보 — features/state_persistence.feature (실제 Home Assistant)"""
-from datetime import date, datetime
+"""BDD: 재시작 후에도 이어지는 오늘 기온·측정소·중기예보 — features/state_persistence.feature (실제 Home Assistant)"""
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.kma_weather.const import DOMAIN
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
 from testkit.aio import run_on
+from testkit.forecasts import daily_entry, mid_response, short_three_hourly
 
 scenarios("features/state_persistence.feature")
 
@@ -23,7 +24,7 @@ def coord(hass):
         return KMAWeatherUpdateCoordinator(hass, entry)
 
     coordinator = run_on(hass, build())
-    for store in (coordinator._store, coordinator._station_store):
+    for store in (coordinator._store, coordinator._station_store, coordinator._mid_store):
         store.async_load, store.async_save = AsyncMock(return_value=None), AsyncMock()
     return coordinator
 
@@ -35,8 +36,26 @@ def outcome():
 
 
 @pytest.fixture
+def world():
+    """시나리오 안에서 단계끼리 주고받는 값."""
+    return {}
+
+
+@pytest.fixture
 def run(hass):
     return lambda coro: run_on(hass, coro)
+
+
+KST = ZoneInfo("Asia/Seoul")
+
+
+def mid_payload(days_ago):
+    """days_ago 일 전 18시 발표의 저장 형식 {"tm_fc", "ta", "land"} (5~10일 뒤 예보)."""
+    announced = datetime.now(KST).replace(hour=18, minute=0, second=0, microsecond=0) - timedelta(days=days_ago)
+    ta, land, _ = mid_response(announced, start_idx=5, end_idx=10)
+    return {"tm_fc": announced.strftime("%Y%m%d%H%M"),
+            "ta": ta["response"]["body"]["items"]["item"][0],
+            "land": land["response"]["body"]["items"]["item"][0]}
 
 
 def today_text():
@@ -219,3 +238,137 @@ def nothing_saved_station(coord):
 @then("오류 없이 끝난다")
 def finished_without_error(outcome):
     assert outcome["error"] is None
+
+
+# ── 중기예보 ─────────────────────────────────────────────────────────────────
+@given("저장소에 하루 전 18시 발표의 중기예보가 저장되어 있다")
+def stored_mid_yesterday(coord, world):
+    world["stored_mid"] = mid_payload(days_ago=1)
+    coord._mid_store.async_load.return_value = world["stored_mid"]
+
+
+@given("저장소에 4일 전 18시 발표의 중기예보가 저장되어 있다")
+def stored_mid_old(coord):
+    coord._mid_store.async_load.return_value = mid_payload(days_ago=4)
+
+
+@given("중기예보 저장소가 비어 있다")
+def mid_store_empty(coord):
+    coord._mid_store.async_load.return_value = None
+
+
+@given("중기예보 저장소를 읽으면 오류가 난다")
+def mid_store_read_fails(coord):
+    coord._mid_store.async_load.side_effect = OSError("disk")
+
+
+@given("중기예보 저장소에 쓰면 오류가 난다")
+def mid_store_write_fails(coord):
+    coord._mid_store.async_save.side_effect = OSError("disk")
+
+
+@given("API 가 방금 받은 중기예보를 이미 가지고 있다")
+def api_has_fresh_mid(coord, world):
+    fresh = mid_payload(days_ago=0)
+    api = coord.api
+    api._cache_mid_ta, api._cache_mid_land = fresh["ta"], fresh["land"]
+    api._cache_mid_tm_fc_dt = datetime.strptime(fresh["tm_fc"], "%Y%m%d%H%M").replace(tzinfo=KST)
+    world["fresh_mid"] = fresh
+
+
+@given("API 가 중기예보를 아직 받지 못했다")
+def api_has_no_mid(coord):
+    coord.api._cache_mid_tm_fc_dt = None
+
+
+@given("재시작 후 중기예보를 복구했다")
+def restored_mid(coord, run):
+    run(coord._restore_mid_cache())
+
+
+@when("중기예보를 복구한다")
+def restore_mid(coord, run):
+    run(coord._restore_mid_cache())
+
+
+@when("중기예보를 두 번 복구한다")
+def restore_mid_twice(coord, run):
+    run(coord._restore_mid_cache())
+    run(coord._restore_mid_cache())
+
+
+@when("중기예보를 저장한다")
+def save_mid(coord, run, outcome):
+    try:
+        run(coord._save_mid_cache())
+    except Exception as err:  # 오류 없이 끝나는지 '그러면' 단계에서 확인한다
+        outcome["error"] = err
+
+
+@when("중기예보를 두 번 저장한다")
+def save_mid_twice(coord, run):
+    run(coord._save_mid_cache())
+    run(coord._save_mid_cache())
+
+
+@when("중기예보 캐시를 비운다")
+def clear_mid(coord, run):
+    run(coord._clear_mid_cache())
+
+
+@when("새 발표가 아직 없는 채로(중기예보 수신 실패) 예보를 병합한다")
+def merge_without_new_mid(coord, world):
+    now = datetime.now(KST)
+    world["result"] = coord.api._merge_all(now, short_three_hourly(now, days=5), None, {})
+
+
+@then("API 의 중기예보 캐시는 저장된 발표 시각과 기온·육상 예보를 가지고 있다")
+def mid_cache_restored(coord, world):
+    stored, api = world["stored_mid"], coord.api
+    assert api._cache_mid_tm_fc_dt == datetime.strptime(stored["tm_fc"], "%Y%m%d%H%M").replace(tzinfo=KST)
+    assert (api._cache_mid_ta, api._cache_mid_land) == (stored["ta"], stored["land"])
+
+
+@then("API 의 중기예보 캐시는 비어 있다")
+def mid_cache_empty(coord):
+    assert coord.api._cache_mid_tm_fc_dt is None and not coord.api._cache_mid_ta
+
+
+@then("API 의 중기예보 캐시는 방금 받은 것 그대로이다")
+def mid_cache_untouched(coord, world):
+    fresh = world["fresh_mid"]
+    api = coord.api
+    assert (api._cache_mid_ta, api._cache_mid_land) == (fresh["ta"], fresh["land"])
+    assert api._cache_mid_tm_fc_dt.strftime("%Y%m%d%H%M") == fresh["tm_fc"]
+
+
+@then("중기예보 저장소는 한 번만 읽혔다")
+def mid_store_read_once(coord):
+    coord._mid_store.async_load.assert_called_once()
+
+
+@then("중기예보 복구 시도는 끝난 것으로 표시된다")
+def mid_restore_done(coord):
+    assert coord._mid_store_loaded is True
+
+
+@then("중기예보 저장소에는 발표 시각과 기온·육상 예보가 한 번만 기록된다")
+def mid_saved_once(coord, world):
+    coord._mid_store.async_save.assert_called_once_with(world["fresh_mid"])
+
+
+@then("중기예보 저장소에는 아무것도 기록되지 않는다")
+def mid_nothing_saved(coord):
+    coord._mid_store.async_save.assert_not_called()
+
+
+@then("중기예보 저장소는 빈 값으로 덮어써진다")
+def mid_store_cleared(coord):
+    coord._mid_store.async_save.assert_called_once_with({})
+    assert coord.api._cache_mid_tm_fc_dt is None and not coord.api._cache_mid_ta
+
+
+@then("6일 뒤 예보의 기온은 비어 있지 않다")
+def day6_filled(world):
+    assert daily_entry(world["result"], 6)["native_temperature"] is not None
+
