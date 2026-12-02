@@ -8,7 +8,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from custom_components.kma_weather import coordinator as coordinator_module
 from custom_components.kma_weather.sensor import KMACustomSensor
 from testkit.aio import run
-from testkit.factories import make_coordinator
+from testkit.factories import kst, make_coordinator
 from testkit.keywords import World
 
 scenarios("features/api_lifecycle.feature")
@@ -42,6 +42,9 @@ def device_pending(world):
 def cached_data(world):
     world.coord._cached_data = {"weather": {"TMP": 20}, "air": {}, "pollen": None}
     world.coord.api._cache_forecast_map = {"20260411": {"1000": {"TMP": "20"}}}
+    world.coord.api._cache_mid_ta, world.coord.api._cache_mid_land = {"taMax5": "14"}, {"wf5Am": "맑음"}
+    world.coord.api._cache_mid_tm_fc_dt = kst(2026, 4, 10, 18)
+    world.coord._mid_store.async_save = AsyncMock()
 
 
 @given(parsers.parse("이번 업데이트에서 {api} 가 미신청으로 판정된다"))
@@ -85,6 +88,13 @@ def read_attributes(world):
 @then("예보 캐시는 비워진다")
 def forecast_cache_cleared(world):
     assert world.coord.api._cache_forecast_map == {}
+
+
+@then("중기예보 캐시와 저장본도 비워진다")
+def mid_cache_cleared(world):
+    api = world.coord.api
+    assert (api._cache_mid_ta, api._cache_mid_land, api._cache_mid_tm_fc_dt) == ({}, {}, None)
+    world.coord._mid_store.async_save.assert_called_once_with({})
 
 
 @then("센서 데이터는 비어 있다")
