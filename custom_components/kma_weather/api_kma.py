@@ -544,7 +544,10 @@ class KMAWeatherAPI:
 
     async def _get_address(self, lat: float, lon: float) -> str:
         """좌표의 주소. 같은 좌표(소수점 4자리 ≈ 11m)는 한 번만 조회하고, 실패(좌표 문자열로 대체)한
-        좌표는 5분 동안 다시 조회하지 않는다 (Nominatim 이용 정책: 캐싱, 초당 1회 이하)."""
+        좌표는 5분 동안 다시 조회하지 않는다 (Nominatim 이용 정책: 캐싱, 초당 1회 이하).
+        실패에는 일시적 네트워크 오류와 "정상 응답이지만 주소 성분이 비어 있음"이 모두 포함되며,
+        둘 다 5분 동안은 좌표 문자열로 표시된다. 저장하는 좌표는 마지막 하나뿐이다(이동형 기기는 갱신마다
+        좌표가 바뀌므로 여러 개를 두어도 얻는 것이 거의 없다)."""
         key = (round(lat, 4), round(lon, 4))
         cached = self._address_cache
         if cached and cached[0] == key and (cached[2] or _monotonic() - cached[3] < _ADDRESS_RETRY_INTERVAL):

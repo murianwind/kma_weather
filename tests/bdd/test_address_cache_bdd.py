@@ -28,6 +28,11 @@ def nominatim_answers(world, address):
     world.api._fetch.return_value = {"address": {"city": city, "borough": district}}
 
 
+@given("Nominatim 이 주소 성분이 빈 응답을 준다")
+def nominatim_empty_address(world):
+    world.api._fetch.return_value = {"address": {}}
+
+
 @given("Nominatim 이 응답하지 않는다")
 def nominatim_down(world):
     world.api._fetch.return_value = None
