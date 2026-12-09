@@ -5,7 +5,7 @@ import pytest
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from custom_components.kma_weather import coordinator as coordinator_module
+from custom_components.kma_weather import area_codes as area_codes_module
 from custom_components.kma_weather.sensor import KMACustomSensor
 from testkit.aio import run
 from testkit.factories import kst, make_coordinator
@@ -16,7 +16,7 @@ scenarios("features/api_lifecycle.feature")
 
 @pytest.fixture
 def world():
-    coordinator_module._load_area_data()  # 구역코드 표 (정적 데이터)
+    area_codes_module.load_area_data()  # 구역코드 표 (정적 데이터)
     return World()
 
 

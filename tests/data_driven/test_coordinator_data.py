@@ -13,7 +13,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from custom_components.kma_weather import coordinator as coordinator_module
+from custom_components.kma_weather import area_codes as area_codes_module
+from custom_components.kma_weather import astronomy as astronomy_module
 from custom_components.kma_weather.const import (
     convert_grid, haversine, is_korean_coord_loose, safe_float)
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
@@ -22,7 +23,7 @@ from testkit.factories import kst, make_coordinator
 from testkit.forecasts import make_api
 from testkit.tables import read_csv, read_yaml, table_params
 
-coordinator_module._load_area_data()  # 구역코드 표 로드 (정적 데이터)
+area_codes_module.load_area_data()  # 구역코드 표 로드 (정적 데이터)
 
 NONE_TOKENS = {"(None)": None, "(빈칸)": "", "(없음)": None}
 HA_DEFAULT = (37.56, 126.98)  # 테스트용 HA 기본 좌표 (testkit.factories 의 가짜 hass 설정)
@@ -91,7 +92,7 @@ def test_safe_float(row):
 
 @pytest.mark.parametrize("row", table_params(read_csv("land_codes.csv"), lambda r: r["분류"]))
 def test_land_code(row):
-    assert coordinator_module._land_code(row["기온구역"]) == row["기대_육상구역"]
+    assert area_codes_module.land_code(row["기온구역"]) == row["기대_육상구역"]
 
 
 @pytest.mark.parametrize("row", table_params(read_csv("geo_distance.csv"), lambda r: r["분류"]))
@@ -103,10 +104,10 @@ def test_haversine_distance(row):
 
 def test_every_mid_term_area_resolves_to_itself():
     """모든 중기예보 기온 구역의 중심 좌표로 구역을 찾으면 그 구역이 나온다 (제외 대상 구역 제외), 육상 코드 형식도 맞다."""
-    for area_id, (lat, lon) in coordinator_module._TEMP_ID_COORDS.items():
-        if area_id in coordinator_module._EXCLUDE_FROM_NEAREST:
+    for area_id, (lat, lon) in area_codes_module.TEMP_ID_COORDS.items():
+        if area_id in area_codes_module.EXCLUDE_FROM_NEAREST:
             continue
-        found, land = coordinator_module._calc_reg_ids(lat, lon)
+        found, land = area_codes_module.calc_reg_ids(lat, lon)
 
         assert found == area_id
         assert land.endswith("0000") or land in ("11A00101", "11E00101"), land
@@ -195,7 +196,7 @@ def test_scheduled_update_delay(row):
 
 
 # ── skyfield 천체력 폴더 ─────────────────────────────────────────────────────
-ORIGINAL_SKYFIELD_DIR = coordinator_module._skyfield_data_dir  # conftest 가 테스트용 폴더로 바꾸기 전의 운영 코드
+ORIGINAL_SKYFIELD_DIR = astronomy_module.skyfield_data_dir  # conftest 가 테스트용 폴더로 바꾸기 전의 운영 코드
 
 
 def test_skyfield_data_dir_is_inside_the_config_directory():
