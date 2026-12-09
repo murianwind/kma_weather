@@ -1,5 +1,4 @@
 """BDD: 일시정지 존 이탈 감지의 준비·기록·해제 — features/pause_zone_lifecycle.feature"""
-import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -90,14 +89,21 @@ def scheduled_update(world):
     run(world.coord._async_scheduled_update(None))
 
 
-@when("정기 업데이트가 실제 운영 환경에서 시작된다")
-def scheduled_update_in_production(world):
-    world.coord.async_refresh = AsyncMock()
-    with patch.dict(sys.modules), \
-            patch.object(coordinator_module.asyncio, "sleep", new=AsyncMock()) as sleep:
-        sys.modules.pop("pytest")  # 코드는 pytest 가 없을 때(운영)만 지연 대기를 한다
+@when("정기 업데이트가 시작된다")
+def scheduled_update_starts(world):
+    order = []
+    world.async_refresh_order = order
+
+    async def refresh():
+        order.append("refresh")
+
+    async def sleep(delay):
+        order.append(("sleep", delay))
+
+    world.coord.async_refresh = AsyncMock(side_effect=refresh)
+    with patch.object(coordinator_module.asyncio, "sleep", new=AsyncMock(side_effect=sleep)) as spy:
         run(world.coord._async_scheduled_update(None))
-    world.sleep = sleep
+    world.sleep = spy
 
 
 @when("업데이트가 성공한다")
@@ -157,3 +163,12 @@ def last_success_at(world, hhmm):
 @then("마지막 성공 시각은 기록되지 않는다")
 def last_success_none(world):
     assert world.coord._last_update_ok_at is None
+
+
+@then("대기한 뒤에 갱신을 요청한다")
+def refresh_after_sleep(world):
+    kinds = [item if isinstance(item, str) else item[0] for item in world.async_refresh_order]
+    assert kinds == ["sleep", "refresh"]
+    (delay,), _ = world.sleep.await_args
+    assert delay == world.coord._scheduled_delay()
+

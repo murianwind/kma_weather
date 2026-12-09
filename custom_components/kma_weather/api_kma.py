@@ -5,11 +5,13 @@ import math
 import re
 import json
 import hashlib
+import time
 import aiohttp
 from datetime import datetime, timedelta, date
 from pathlib import Path
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
+from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from .const import haversine as _haversine_fn, safe_float as _safe_float
 
@@ -22,6 +24,9 @@ _LOGGER = logging.getLogger(__name__)
 #     logs:
 #       custom_components.kma_weather.api_kma.airkorea_fallback: debug
 _AIRKOREA_LOGGER = _LOGGER.getChild("airkorea_fallback")
+
+_monotonic = time.monotonic             # 테스트에서 시계를 바꿔 끼울 수 있게 모듈 이름으로 둔다
+_ADDRESS_RETRY_INTERVAL = 300.0         # 주소 조회에 실패한 좌표를 다시 조회하기까지의 간격(초)
 
 from .const import (
     WARN_TYPE_MAP        as _WARN_TYPE_MAP,
@@ -242,6 +247,7 @@ class KMAWeatherAPI:
         self.tz = ZoneInfo("Asia/Seoul")
         self.lat = self.lon = self.nx = self.ny = None
 
+        self._address_cache: tuple[tuple[float, float], str, bool, float] | None = None  # (좌표, 주소, 찾았는지, 시각)
         self._cached_station: str | None = None
         self._cached_station_lat: float | None = None
         self._cached_station_lon: float | None = None
@@ -319,13 +325,15 @@ class KMAWeatherAPI:
         )
         if self.hass:
             try:
-                self.hass.components.persistent_notification.async_create(
-                    message=msg,
+                persistent_notification.async_create(
+                    self.hass,
+                    msg,
                     title="기상청 스마트 날씨: API 신청 필요",
                     notification_id=f"kma_weather_unsubscribed_{service_key}",
                 )
             except Exception as e:
-                _LOGGER.debug("persistent_notification 발송 실패: %s", e)
+                # 이 알림이 활용신청이 필요하다는 것을 알리는 유일한 경로이므로 조용히 넘기지 않는다
+                _LOGGER.warning("API 신청 안내 알림 발송 실패: %s", e)
 
         return True
 
@@ -417,7 +425,7 @@ class KMAWeatherAPI:
             is_last = attempt == _FETCH_MAX_ATTEMPTS
             try:
                 async with self.session.get(
-                    url, params=params, headers=headers, timeout=timeout
+                    url, params=params, headers=headers, timeout=aiohttp.ClientTimeout(total=timeout)
                 ) as response:
                     if response.status in _RETRYABLE_HTTP_STATUS:
                         _desc = "요청 한도 초과" if response.status == 429 else "일시적 서버 오류"
@@ -535,6 +543,18 @@ class KMAWeatherAPI:
         return merged
 
     async def _get_address(self, lat: float, lon: float) -> str:
+        """좌표의 주소. 같은 좌표(소수점 4자리 ≈ 11m)는 한 번만 조회하고, 실패(좌표 문자열로 대체)한
+        좌표는 5분 동안 다시 조회하지 않는다 (Nominatim 이용 정책: 캐싱, 초당 1회 이하)."""
+        key = (round(lat, 4), round(lon, 4))
+        cached = self._address_cache
+        if cached and cached[0] == key and (cached[2] or _monotonic() - cached[3] < _ADDRESS_RETRY_INTERVAL):
+            return cached[1]
+        address, found = await self._lookup_address(lat, lon)
+        self._address_cache = (key, address, found, _monotonic())
+        return address
+
+    async def _lookup_address(self, lat: float, lon: float) -> tuple[str, bool]:
+        """Nominatim 으로 주소를 조회한다. 반환: (주소 또는 좌표 문자열, 주소를 찾았는지)"""
         try:
             url = "https://nominatim.openstreetmap.org/reverse"
             d = await self._fetch(
@@ -552,10 +572,10 @@ class KMAWeatherAPI:
                 ]
                 address = " ".join([p for p in parts if p]).strip()
                 if address:
-                    return address
+                    return address, True
         except Exception as e:
             _LOGGER.debug("주소 역지오코딩 실패 (좌표로 대체): %s", self._mask_key(e))
-        return f"{lat:.4f}, {lon:.4f}"
+        return f"{lat:.4f}, {lon:.4f}", False
 
     async def _get_air_quality(self, lat: float, lon: float) -> dict:
         """
@@ -677,7 +697,7 @@ class KMAWeatherAPI:
         if self._cached_station_code:
             return
         # 역지오코딩 결과에 시/구/동이 하나도 없으면 빈 문자열이 오므로 안전하게 꺼낸다
-        address_parts = (await self._get_address(lat, lon)).split() if lat and lon else []
+        address_parts = (await self._get_address(lat, lon)).split() if lat is not None and lon is not None else []
         city_name = address_parts[0] if address_parts else ""
         self._cached_station_code = await self._discover_airkorea_station_code(lat, lon, city_name)
         if self._cached_station_code:
@@ -1004,7 +1024,7 @@ class KMAWeatherAPI:
                         "loading": "yes", "leftShow": "realTime",
                     },
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
-                    timeout=10,
+                    timeout=aiohttp.ClientTimeout(total=10),
                 ) as resp:
                     if resp.status != 200:
                         _AIRKOREA_LOGGER.debug("측정소코드 확보: realSearch HTTP %s", resp.status)
@@ -1065,7 +1085,7 @@ class KMAWeatherAPI:
                             "loading": "yes", "leftShow": "realTime",
                         },
                         headers={"Content-Type": "application/x-www-form-urlencoded"},
-                        timeout=10,
+                        timeout=aiohttp.ClientTimeout(total=10),
                     ) as resp:
                         if resp.status != 200:
                             _AIRKOREA_LOGGER.debug("대기질 보완: realSearch HTTP %s (key 발급 실패)", resp.status)
@@ -1088,7 +1108,7 @@ class KMAWeatherAPI:
                             "Content-Type": "application/x-www-form-urlencoded",
                             "Referer": "https://www.airkorea.or.kr/web/realSearch",
                         },
-                        timeout=10,
+                        timeout=aiohttp.ClientTimeout(total=10),
                     ) as resp:
                         if resp.status != 200:
                             _AIRKOREA_LOGGER.debug("대기질 보완: getRealChart HTTP %s", resp.status)
@@ -1174,7 +1194,7 @@ class KMAWeatherAPI:
         try:
             async with self.session.get(
                 "https://www.weather.go.kr/w/wnuri-fct2021/weather/warning.do",
-                timeout=10,
+                timeout=aiohttp.ClientTimeout(total=10),
             ) as resp:
                 if resp.status != 200:
                     self._notify_warn_page_failure(f"HTTP {resp.status}")

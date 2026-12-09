@@ -7,7 +7,9 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from custom_components.kma_weather.api_kma import KMAWeatherAPI
-from testkit.aio import run
+from homeassistant.components import persistent_notification
+
+from testkit.aio import run_on
 from testkit.factories import kst
 from testkit.keywords import World
 
@@ -21,14 +23,42 @@ def unsubscribed_response(code="33"):
 
 
 @pytest.fixture
-def world(caplog):
-    api = KMAWeatherAPI(MagicMock(), "key", hass=MagicMock())
+def world(caplog, hass):
+    """실제 Home Assistant 의 알림(persistent_notification)을 받아 모으는 환경.
+
+    최신 Home Assistant 에서는 제거된 `hass.components` 접근을 쓰면 오류가 나도록 없애 둔다.
+    """
+    if hasattr(hass, "components"):
+        del hass.components
+    api = KMAWeatherAPI(MagicMock(), "key", hass=hass)
     api.nx, api.ny = 60, 127
-    return World(api=api, caplog=caplog)
+    world = World(api=api, caplog=caplog, hass=hass, created=[])
+
+    def collect(update_type, notifications):
+        world.created.extend(notifications.values())
+
+    run_on(hass, _register(hass, collect))
+    return world
 
 
-def notifications(world):
-    return world.api.hass.components.persistent_notification.async_create
+async def _register(hass, callback_):
+    persistent_notification.async_register_callback(hass, callback_)
+
+
+def run(world, coroutine):
+    """Home Assistant 이벤트 루프에서 실행하고, 알림 전달(비동기)이 끝날 때까지 기다린다."""
+    async def run_and_settle():
+        result = await coroutine
+        await world.hass.async_block_till_done()
+        return result
+    return run_on(world.hass, run_and_settle())
+
+
+def judge(world, key, code):
+    """_check_unsubscribed 는 알림을 만들므로 Home Assistant 이벤트 루프 안에서 호출한다."""
+    async def call():
+        return world.api._check_unsubscribed(key, code)
+    return run(world, call())
 
 
 # ── 조건 (Given) ─────────────────────────────────────────────────────────────
@@ -39,7 +69,14 @@ def service_unsubscribed(world):
 
 @given("알림을 보낼 수 있는 환경이다")
 def with_hass(world):
-    world.api.hass = MagicMock()
+    world.api.hass = world.hass
+
+
+@given("알림 발송이 실패하는 환경이다")
+def failing_notification(world, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("notification down")
+    monkeypatch.setattr(persistent_notification, "async_create", boom)
 
 
 @given("알림을 보낼 수 없는 환경이다")
@@ -63,31 +100,31 @@ CALLS = {
 
 @when(parsers.parse('"{service}"를 조회한다'))
 def query(world, service):
-    world.result = run(CALLS[service](world.api))
+    world.result = run(world, CALLS[service](world.api))
 
 
 @when(parsers.parse('"{service}"를 {count:d}번 조회한다'))
 def query_repeatedly(world, service, count):
     for _ in range(count):
-        run(CALLS[service](world.api))
+        run(world, CALLS[service](world.api))
 
 
 @when("단기예보, 중기예보, 대기질 서비스가 각각 미신청으로 판정된다")
 def three_services(world):
     for key in ("short", "mid", "air"):
-        world.api._check_unsubscribed(key, "33")
+        judge(world, key, "33")
 
 
 @when(parsers.parse('"{key}" 서비스가 미신청(resultCode {code})으로 판정된다'))
 def judged_unsubscribed(world, key, code):
-    world.judged = world.api._check_unsubscribed(key, code)
+    world.judged = judge(world, key, code)
 
 
 @when(parsers.parse('"{key}" 서비스가 미신청(resultCode {code})으로 두 번 판정된다'))
 def judged_twice(world, key, code):
     with world.caplog.at_level(logging.WARNING, logger="custom_components.kma_weather.api_kma"):
-        world.api._check_unsubscribed(key, code)
-        world.api._check_unsubscribed(key, code)
+        judge(world, key, code)
+        judge(world, key, code)
 
 
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
@@ -106,7 +143,7 @@ def result_is(world, expected):
 
 @then(parsers.parse("신청 안내 알림은 {count:d}번 보냈다"))
 def notification_count(world, count):
-    assert notifications(world).call_count == count
+    assert len(world.created) == count
 
 
 @then(parsers.parse("알린 서비스는 {count:d}개이다"))
@@ -116,19 +153,25 @@ def notified_services(world, count):
 
 @then(parsers.parse('알림 메시지에 "{name}"와 "{url_part}"가 들어 있다'))
 def message_contains(world, name, url_part):
-    message = notifications(world).call_args.kwargs.get("message", "")
-    assert name in message and url_part in message
+    notification = world.created[-1]
+    assert name in notification["message"] and url_part in notification["message"]
+    assert notification["title"]
 
 
 @then(parsers.parse('알림 번호에 "{key}"이 들어 있다'))
 @then(parsers.parse('알림 번호에 "{key}"가 들어 있다'))
 def notification_id_contains(world, key):
-    assert key in notifications(world).call_args.kwargs.get("notification_id", "")
+    assert key in world.created[-1]["notification_id"]
 
 
 @then("판정 결과는 미신청이다")
 def judged_true(world):
     assert world.judged is True
+
+
+@then("알림 발송 실패 경고 로그가 남는다")
+def notification_failure_logged(world):
+    assert any(r.levelname == "WARNING" and "알림 발송 실패" in r.message for r in world.caplog.records)
 
 
 @then(parsers.parse("미신청 경고 로그는 {count:d}건 이상이다"))

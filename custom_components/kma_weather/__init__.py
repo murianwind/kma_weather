@@ -5,6 +5,7 @@ import zlib
 from datetime import datetime, timedelta, date, time as dt_time
 
 import voluptuous as vol
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
@@ -65,7 +66,7 @@ async def _geocode_ko(
                 "User-Agent": "HomeAssistant-KMA-Weather/geocode",
                 "Accept-Language": "ko",
             },
-            timeout=10,
+            timeout=aiohttp.ClientTimeout(total=10),
         ) as resp:
             results = await resp.json(content_type=None)
             if results:

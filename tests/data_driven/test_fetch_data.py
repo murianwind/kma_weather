@@ -5,7 +5,7 @@
 """
 import asyncio
 import logging
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import aiohttp
 import pytest
@@ -59,3 +59,60 @@ def test_fetch_retry_and_failure_log(row, caplog):
     assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == int(row["기대_ERROR"])
     if row["기대_로그문구"] != "-":
         assert all(phrase in caplog.text for phrase in row["기대_로그문구"].split(";"))
+
+
+# ── 요청 timeout 은 항상 aiohttp.ClientTimeout ───────────────────────────────
+def timeout_of_request(call, argument):
+    """호출 경로별로 실제 요청에 실린 timeout 인자를 모아 돌려준다."""
+    from custom_components.kma_weather.__init__ import _geocode_ko
+    from custom_components.kma_weather.config_flow import _validate_api_key
+    from testkit.airkorea_pages import PageResponse, PageSession
+    from testkit.factories import make_api
+
+    if call == "fetch":
+        session, calls = scripted_session(['{"ok": 1}'])
+        api = KMAWeatherAPI(session, "key")
+        kwargs = {} if argument == "(없음)" else {"timeout": int(argument)}
+        run(api._fetch("http://example.com", {}, **kwargs))
+        return calls["kwargs"][0]["timeout"]
+    if call in ("discover", "chart"):
+        key_page = PageResponse(text="var key = 'k';")
+        outcomes = [PageResponse(text="")] if call == "discover" else [key_page, PageResponse(payload={"charts": []})]
+        pages = PageSession(outcomes)
+        with patch.object(aiohttp, "ClientSession", lambda: pages):
+            api = make_api()
+            if call == "discover":
+                run(REAL_DISCOVER(api, 37.5, 127.0, "서울"))
+            else:
+                run(api._fetch_page_air_quality("111312"))
+        return pages.timeouts[0]
+    if call == "warning_page":
+        session, calls = scripted_session(["<html></html>"])
+        api = KMAWeatherAPI(session, "key")
+        run(api._fetch_page_warnings_for_area("서울동북권"))
+        return calls["kwargs"][0]["timeout"]
+    module = "custom_components.kma_weather.__init__" if call == "geocode" else "custom_components.kma_weather.config_flow"
+    session, calls = scripted_session(["[]" if call == "geocode" else '{"response": {"header": {"resultCode": "00"}}}'])
+    target = "async_get_clientsession" if call == "geocode" else "aiohttp_client.async_get_clientsession"
+    with patch(f"{module}.{target}", return_value=session):
+        if call == "geocode":
+            run(_geocode_ko(MagicMock(), "서울"))
+        else:
+            run(_validate_api_key(MagicMock(), "key"))
+    return calls["kwargs"][0]["timeout"]
+
+
+REAL_DISCOVER = KMAWeatherAPI._discover_airkorea_station_code  # conftest 가 기본으로 None 을 돌려주게 막아 둔 원본
+
+
+@pytest.mark.parametrize("row", table_params(read_csv("request_timeouts.csv"), lambda r: r["분류"]))
+def test_request_timeout_is_client_timeout(row):
+    """
+    [Given] 외부 요청을 보내는 모든 호출 경로 (공통 호출·에어코리아 페이지·특보 페이지·지오코딩·키 검증)
+    [When]  요청을 보낸다
+    [Then]  timeout 이 정수가 아니라 aiohttp.ClientTimeout(total=기대 초) 로 실린다
+    """
+    timeout = timeout_of_request(row["호출"], row["인자"])
+
+    assert isinstance(timeout, aiohttp.ClientTimeout)
+    assert timeout.total == int(row["기대_total"])

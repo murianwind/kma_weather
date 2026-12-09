@@ -37,6 +37,16 @@ _EXIT_WAIT = timedelta(minutes=5)   # 위치 흔들림 방지 대기
 _SCHEDULED_MINUTE = 15              # 정기 업데이트 시각(매시 :15)
 _MID_CACHE_MAX_AGE = timedelta(days=3)  # 이보다 오래된 저장 중기예보는 복구하지 않음
 
+# 정기 업데이트(:15)에서 여러 기기가 한꺼번에 API 를 부르지 않도록 항목 ID 로 정한 10~30초를 기다린다
+_SCHEDULED_DELAY_MIN = 10
+_SCHEDULED_DELAY_SPAN = 21
+
+
+def _skyfield_data_dir(hass) -> str:
+    """천체력(de440s.bsp)을 내려받아 두는 폴더 (테스트는 conftest 에서 이 함수를 바꿔 끼운다)."""
+    return hass.config.config_dir + "/.skyfield"
+
+
 def _is_mobile_entity(entity_id: str | None) -> bool:
     """location_entity가 device_tracker 또는 person 도메인인지 확인한다."""
     if not entity_id:
@@ -131,15 +141,7 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
         self._sf_eph = None
         self._sf_ts  = None
         if _SKYFIELD_OK:
-            import os as _os, tempfile as _tf
-            _sf_dir   = hass.config.config_dir + "/.skyfield"
-            _fallback = _os.environ.get(
-                "SKYFIELD_BSP_DIR",
-                _os.path.join(_tf.gettempdir(), "skyfield_test_cache"),
-            )
-            if _os.path.exists(_fallback + "/de440s.bsp"):
-                _sf_dir = _fallback
-            hass.async_create_task(self._async_init_skyfield(_sf_dir))
+            hass.async_create_task(self._async_init_skyfield(_skyfield_data_dir(hass)))
 
         target_entity = entry.data.get(CONF_LOCATION_ENTITY, "default_location")
         safe_key = target_entity.replace(".", "_") if target_entity else entry.entry_id
@@ -402,15 +404,16 @@ class KMAWeatherUpdateCoordinator(DataUpdateCoordinator):
                 self.hass, [self.entry.data[CONF_LOCATION_ENTITY]], self._handle_location_change
             )
 
+    def _scheduled_delay(self) -> int:
+        """정기 업데이트 시작 전 대기 시간(초): 항목 ID 로 정해져 기기마다 고정된 10~30초."""
+        return _SCHEDULED_DELAY_MIN + zlib.adler32(str(self.entry.entry_id).encode()) % _SCHEDULED_DELAY_SPAN
+
     async def _async_scheduled_update(self, now) -> None:
         self._scheduled_pending = True
         try:
-            import sys
-            if "pytest" not in sys.modules:
-                delay = 10 + (zlib.adler32(str(self.entry.entry_id).encode()) % 21)
-                if delay > 0:
-                    _LOGGER.debug("[%s] 동시 호출 방지를 위해 %d초 후 업데이트를 시작합니다.", self.entry.data.get(CONF_PREFIX, "kma"), delay)
-                    await asyncio.sleep(delay)
+            delay = self._scheduled_delay()
+            _LOGGER.debug("[%s] 동시 호출 방지를 위해 %d초 후 업데이트를 시작합니다.", self.entry.data.get(CONF_PREFIX, "kma"), delay)
+            await asyncio.sleep(delay)
             await self.async_refresh()
         finally:
             self._scheduled_pending = False

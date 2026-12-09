@@ -1,0 +1,14 @@
+# 외부 요청의 timeout: aiohttp 는 정수(초)를 그대로 넘기는 방식이 deprecated 이므로 항상 aiohttp.ClientTimeout(total=초) 로 넘긴다
+# 기법: 동등분할(EP) — 모든 외부 호출 경로 / 값별(기본값·호출자 지정값)
+# 호출: fetch = 공통 호출 _fetch (timeout 인자 → total),  discover = 측정소코드 확보(realSearch),  chart = 실시간 차트 보완(realSearch + getRealChart),
+#       warning_page = 기상청 특보 현황 페이지,  geocode = 주소 → 좌표 (천문 서비스),  validate_key = 설정 화면 API 키 검증
+# 인자: fetch 에 넘기는 timeout (없음 = 기본값),  기대_total: 요청에 실린 ClientTimeout.total (초)
+id,기법,분류,호출,인자,기대_total
+RT01,동등분할,공통 호출 기본값,fetch,(없음),15
+RT02,동등분할,공통 호출 호출자 지정(주소 조회 5초),fetch,5,5
+RT03,동등분할,공통 호출 호출자 지정(에어코리아 30초),fetch,30,30
+RT04,동등분할,측정소코드 확보,discover,(없음),10
+RT05,동등분할,실시간 차트 보완,chart,(없음),10
+RT06,동등분할,특보 현황 페이지,warning_page,(없음),10
+RT07,동등분할,주소 지오코딩,geocode,(없음),10
+RT08,동등분할,API 키 검증,validate_key,(없음),10
