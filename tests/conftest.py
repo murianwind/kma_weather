@@ -27,6 +27,14 @@ def fast_sleep():
         yield
 
 @pytest.fixture(autouse=True)
+def shared_skyfield_cache(monkeypatch):
+    """코디네이터가 천체력을 설정 폴더(.skyfield)가 아니라 테스트 전체가 함께 쓰는 폴더에서 읽게 한다.
+    (운영 코드는 테스트 여부를 알지 못한다)"""
+    from testkit.astro import CACHE_DIR
+    monkeypatch.setattr("custom_components.kma_weather.coordinator._skyfield_data_dir", lambda hass: CACHE_DIR)
+
+
+@pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 

@@ -7,6 +7,7 @@
   land_codes.csv            기온 구역 → 육상 구역 코드
   geo_distance.csv          두 좌표 사이 거리
   malformed_short_response.yaml  비정상 구조의 단기·중기예보 응답
+  scheduled_delay.csv       정기 업데이트 시작 지연(항목 ID → 10~30초)
 """
 from unittest.mock import MagicMock
 
@@ -173,3 +174,38 @@ def test_sensor_entity_id_suffixes_are_unique():
     suffixes = [details[4] for details in SENSOR_TYPES.values()]
 
     assert len(suffixes) == len(set(suffixes)), [s for s in suffixes if suffixes.count(s) > 1]
+
+
+# ── 정기 업데이트 시작 지연 ──────────────────────────────────────────────────
+@pytest.mark.parametrize("row", table_params(read_csv("scheduled_delay.csv"), lambda r: f"{r['분류']}[{r['항목_ID']}]"))
+def test_scheduled_update_delay(row):
+    """
+    [Given] 항목 ID 가 정해진 기기
+    [When]  정기 업데이트 시작 지연을 구한다
+    [Then]  항목 ID 로 정해지는 10~30초이고 같은 기기는 항상 같다
+    """
+    coord = make_coordinator()
+    coord.entry.entry_id = row["항목_ID"]
+
+    delay = coord._scheduled_delay()
+
+    assert delay == int(row["기대_지연_초"])
+    assert 10 <= delay <= 30
+    assert coord._scheduled_delay() == delay
+
+
+# ── skyfield 천체력 폴더 ─────────────────────────────────────────────────────
+ORIGINAL_SKYFIELD_DIR = coordinator_module._skyfield_data_dir  # conftest 가 테스트용 폴더로 바꾸기 전의 운영 코드
+
+
+def test_skyfield_data_dir_is_inside_the_config_directory():
+    """
+    [Given] Home Assistant 설정 폴더
+    [When]  운영 코드가 천체력(de440s.bsp)을 두는 폴더를 정한다
+    [Then]  테스트용 임시 폴더나 환경 변수가 아니라 설정 폴더 안의 .skyfield 이다
+    """
+    hass = MagicMock()
+    hass.config.config_dir = "/config"
+
+    assert ORIGINAL_SKYFIELD_DIR(hass) == "/config/.skyfield"
+

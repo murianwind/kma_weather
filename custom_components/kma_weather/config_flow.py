@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import voluptuous as vol
+import aiohttp
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector, aiohttp_client
@@ -66,7 +67,7 @@ async def _validate_api_key(hass, api_key: str) -> str | None:
                 "ny": 127,
                 "numOfRows": 1,
             },
-            timeout=10,
+            timeout=aiohttp.ClientTimeout(total=10),
         ) as resp:
             if resp.status != 200:
                 return "cannot_connect"

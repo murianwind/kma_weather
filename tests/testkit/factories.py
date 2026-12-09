@@ -146,12 +146,13 @@ def scripted_session(outcomes):
     """호출 순서대로 정해 둔 결과를 내놓는 가짜 aiohttp 세션.
 
     outcomes 항목: 예외 인스턴스 → session.get 진입 시 raise / str → 200 본문 / int → 그 HTTP 상태 코드 응답
-    반환: (session, calls)  — calls["n"] 은 session.get 호출 횟수
+    반환: (session, calls)  — calls["n"] 은 session.get 호출 횟수, calls["kwargs"] 는 호출마다의 키워드 인자(timeout 등)
     """
-    calls, queue = {"n": 0}, list(outcomes)
+    calls, queue = {"n": 0, "kwargs": []}, list(outcomes)
 
-    def get(*_args, **_kwargs):
+    def get(*_args, **kwargs):
         calls["n"] += 1
+        calls["kwargs"].append(kwargs)
         outcome = queue.pop(0)
         if isinstance(outcome, BaseException):
             raise outcome
