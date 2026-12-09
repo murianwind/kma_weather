@@ -1,7 +1,8 @@
 """API 호출 횟수 집계 — 하루 단위 카운터를 기기 간에 공유하고 저장소에 보존한다.
 
 KMAWeatherUpdateCoordinator 에 섞어 쓰는 믹스인이다. 호스트는 `self.hass`, `self.api`,
-`self.async_update_listeners()` 를 사용한다.
+`self.async_update_listeners()` 를 사용한다. `_init_api_counter()` 는 `self.api` 를 만든 뒤에
+호출해야 한다 (끝에서 `_inject_counter()` 가 `self.api` 에 카운터를 건다).
 """
 import logging
 from datetime import datetime, timedelta, timezone
@@ -95,5 +96,5 @@ class ApiCallCounterMixin:
             for entry_id, coordinator in self.hass.data.get(DOMAIN, {}).items():
                 if coordinator is not self and hasattr(coordinator, "async_update_listeners"):
                     coordinator.async_update_listeners()
-        except Exception:
-            pass
+        except Exception as e:
+            _LOGGER.debug("API 호출 카운터 알림 실패 (무시): %s", e)

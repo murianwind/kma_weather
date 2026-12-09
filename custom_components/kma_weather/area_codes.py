@@ -1,6 +1,10 @@
 """구역코드 매핑 — 중기예보(육상·기온) 구역, 기상특보 구역, 행정구역(꽃가루·자외선지수).
 
 좌표 → 코드 변환 함수와, 호스트(KMAWeatherUpdateCoordinator)에 섞어 쓰는 믹스인을 둔다.
+
+믹스인이 호스트에 기대는 것:
+- `self.hass`, `self.api`(`.tz`, `._pollen_cache`)
+- `self._wf_am_today`, `self._wf_pm_today` — 구역이 바뀌면 `_resolve_area_codes()` 가 오전/오후 요약을 비운다
 """
 import json
 import logging

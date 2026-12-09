@@ -74,7 +74,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self._store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_daily_temp")
         self._store_loaded = False
 
-        self._init_api_counter(hass)
+        self._init_api_counter(hass)   # self.api 가 만들어진 뒤에만 호출할 수 있다
 
         self._approved_store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_approved_apis")
         self._approved_store_loaded = False
