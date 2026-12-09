@@ -41,7 +41,7 @@ def load_missing_file(world):
     records = []
     handler = logging.Handler()
     handler.emit = records.append
-    logger = logging.getLogger("custom_components.kma_weather.coordinator")
+    logger = logging.getLogger("custom_components.kma_weather.area_codes")
     logger.addHandler(handler)
     try:
         with patch("builtins.open", side_effect=FileNotFoundError):

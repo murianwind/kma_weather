@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from custom_components.kma_weather import coordinator as coordinator_module
+from custom_components.kma_weather import area_codes as area_codes_module
 from custom_components.kma_weather.api_kma import KMAWeatherAPI
 from custom_components.kma_weather.const import API_SERVICES, WARN_TYPE_MAP
 from custom_components.kma_weather.sensor import (
@@ -23,7 +23,7 @@ from testkit.aio import run
 from testkit.factories import kst, make_api
 from testkit.tables import read_csv, read_yaml, table_params
 
-coordinator_module._load_area_data()  # 구역코드 표 로드 (정적 데이터)
+area_codes_module.load_area_data()  # 구역코드 표 로드 (정적 데이터)
 
 
 def yes(token):
@@ -105,18 +105,18 @@ def test_area_codes_for_coordinates(row):
     """
     lat, lon = float(row["위도"]), float(row["경도"])
 
-    assert coordinator_module._calc_reg_ids(lat, lon) == (row["기대_기온구역"], row["기대_육상구역"])
-    assert coordinator_module._calc_warn_area_code(lat, lon) == row["기대_특보구역"]
+    assert area_codes_module.calc_reg_ids(lat, lon) == (row["기대_기온구역"], row["기대_육상구역"])
+    assert area_codes_module.calc_warn_area_code(lat, lon) == row["기대_특보구역"]
 
 
 def test_area_tables_are_loaded():
     """구역코드 표(area.json, warn_area.json)가 읽혀 있고 구조가 맞다."""
-    assert len(coordinator_module._TEMP_ID_COORDS) > 100 and "11B10101" in coordinator_module._TEMP_ID_COORDS
-    assert len(coordinator_module._LAND_CODE_MAP) >= 14
-    assert dict(coordinator_module._LAND_CODE_MAP).get("11B") == "11B00000"
-    assert {"11G00601", "11E00102"} <= coordinator_module._EXCLUDE_FROM_NEAREST
-    first = coordinator_module._WARN_AREA[0]
-    assert len(coordinator_module._WARN_AREA) > 500 and isinstance(first[0], float) and first[2].startswith("L")
+    assert len(area_codes_module.TEMP_ID_COORDS) > 100 and "11B10101" in area_codes_module.TEMP_ID_COORDS
+    assert len(area_codes_module.LAND_CODE_MAP) >= 14
+    assert dict(area_codes_module.LAND_CODE_MAP).get("11B") == "11B00000"
+    assert {"11G00601", "11E00102"} <= area_codes_module.EXCLUDE_FROM_NEAREST
+    first = area_codes_module.WARN_AREA[0]
+    assert len(area_codes_module.WARN_AREA) > 500 and isinstance(first[0], float) and first[2].startswith("L")
 
 
 # ── 센서 등록 / 상태 / 사용 가능 여부 ────────────────────────────────────────

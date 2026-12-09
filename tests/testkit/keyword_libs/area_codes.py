@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 from freezegun import freeze_time
 
-from custom_components.kma_weather import coordinator as coordinator_module
+from custom_components.kma_weather import area_codes as area_codes_module
 from testkit.factories import KST, make_coordinator
 from testkit.keywords import keyword
 
@@ -14,7 +14,7 @@ LIB = "area_codes (구역코드 결정·캐시)"
 @keyword("구역코드_코디네이터를_준비한다", library=LIB)
 def prepare(world):
     """구역코드 표를 읽어 두고, 구역코드를 결정할 코디네이터를 준비한다."""
-    coordinator_module._load_area_data()
+    area_codes_module.load_area_data()
     world.coord = make_coordinator(location_entity="")
     world.codes = []
 

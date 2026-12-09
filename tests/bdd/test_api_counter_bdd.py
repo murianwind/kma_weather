@@ -1,0 +1,90 @@
+"""BDD: API 호출 카운터·구역 변경 — features/api_counter.feature"""
+import logging
+from unittest.mock import MagicMock
+
+import pytest
+from pytest_bdd import given, parsers, scenarios, then, when
+
+from custom_components.kma_weather import area_codes as area_codes_module
+from testkit.aio import run
+from testkit.factories import make_coordinator
+from testkit.keywords import World
+from freezegun import freeze_time
+
+scenarios("features/api_counter.feature")
+
+
+@pytest.fixture
+def world():
+    area_codes_module.load_area_data()
+    return World()
+
+
+# ── 조건 (Given) ─────────────────────────────────────────────────────────────
+@given(parsers.parse("어제 날짜로 단기예보 호출 {n:d}회가 집계되어 있다"))
+def counted_yesterday(world, n):
+    world.coord = make_coordinator()
+    shared = world.coord._shared_counts
+    shared["단기예보"], shared["date"] = n, "20260101"
+    world.coord._save_api_calls = MagicMock(return_value=None)
+    world.coord.hass.async_create_task = MagicMock(side_effect=lambda c: getattr(c, "close", lambda: None)())
+
+
+@given("다른 기기의 코디네이터가 알림을 받다가 오류를 낸다")
+def other_coordinator_fails(world):
+    world.coord = make_coordinator()
+    other = MagicMock()
+    other.async_update_listeners.side_effect = RuntimeError("boom")
+    world.coord.hass.data = {"kma_weather": {"other": other}}
+    world.coord.async_update_listeners = MagicMock()
+
+
+@given("서울에서 구역코드를 한 번 계산해 둔 코디네이터가 있다")
+def resolved_in_seoul(world):
+    world.coord = make_coordinator()
+    world.coord._resolve_area_codes(37.56, 126.98)
+    kind = world.coord.api._pollen_cache["pine"]
+    kind["today"] = 5
+    world.coord._wf_pm_today = "맑음"
+
+
+# ── 실행 (When) ──────────────────────────────────────────────────────────────
+@when("오늘 처음으로 단기예보 API 가 호출된다")
+def first_call_today(world):
+    with freeze_time("2026-01-02 10:00:00+09:00"):
+        world.coord.api._call_counter_ref("단기예보")
+
+
+@when("API 호출 카운터 알림을 보낸다")
+def notify(world, caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.kma_weather.api_counter")
+    run(world.coord._notify_api_counter_listeners())
+    world.caplog = caplog
+
+
+@when("부산으로 위치가 옮겨져 구역코드를 다시 계산한다")
+def moved_to_busan(world):
+    world.coord._resolve_area_codes(35.18, 129.07)
+
+
+# ── 결과 (Then) ──────────────────────────────────────────────────────────────
+@then(parsers.parse("공유 카운터의 단기예보는 {n:d} 이다"))
+def shared_count(world, n):
+    assert world.coord._shared_counts["단기예보"] == n
+
+
+@then("카운터 저장이 예약된다")
+def save_scheduled(world):
+    assert world.coord.hass.async_create_task.called
+
+
+@then("알림 실패가 디버그 로그에 남는다")
+def failure_logged(world):
+    msgs = [r.getMessage() for r in world.caplog.records if r.levelno == logging.DEBUG]
+    assert any("카운터 알림" in m and "boom" in m for m in msgs)
+
+
+@then("꽃가루 캐시와 오후 요약이 비워져 있다")
+def caches_cleared(world):
+    assert world.coord.api._pollen_cache["pine"]["today"] is None
+    assert world.coord._wf_pm_today is None

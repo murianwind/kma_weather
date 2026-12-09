@@ -5,7 +5,7 @@ import pytest
 from unittest.mock import AsyncMock
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from custom_components.kma_weather import coordinator as coordinator_module
+from custom_components.kma_weather import area_codes as area_codes_module
 from testkit.aio import run
 from testkit.factories import kst, make_api, make_coordinator
 from testkit.keywords import World
@@ -15,7 +15,7 @@ scenarios("features/fetch_wiring.feature")
 
 @pytest.fixture
 def world(caplog):
-    coordinator_module._load_area_data()
+    area_codes_module.load_area_data()
     return World(calls={}, caplog=caplog)
 
 
