@@ -24,12 +24,14 @@ def world():
 
 @given("아직 받아 둔 데이터가 없는 통합구성요소가 있다")
 def no_data(world):
+    world.cached = None
     world.coord = make_coordinator(location_entity="zone.home", location=(37.5, 127.0))
     world.coord._cached_data = None
 
 
 @given("이미 받아 둔 데이터가 있는 통합구성요소가 있다")
 def has_data(world):
+    world.cached = CACHED
     world.coord = make_coordinator(location_entity="zone.home", location=(37.5, 127.0))
     world.coord._cached_data = CACHED
 
@@ -39,7 +41,8 @@ def inside_pause_zone(world):
     world.coord = make_coordinator(
         zones={"zone.home": zone_state("zone.home", *HOME, radius=100)},
         location_entity="device_tracker.phone", pause_zones=["zone.home"], location=HOME)
-    world.coord._cached_data = None
+    # 직전에 정한 캐시 상태를 유지한다 (없는 상태/있는 상태 조건이 먼저 올 수 있음)
+    world.coord._cached_data = world.cached
 
 
 @given("기상청이 빈 응답을 돌려준다")
