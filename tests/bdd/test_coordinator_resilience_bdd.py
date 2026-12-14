@@ -45,9 +45,7 @@ def update(world):
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
 @then(parsers.parse('결과의 기온은 "{expected}"이다'))
 def temperature(world, expected):
-    if expected == "없음":
-        assert world.result is None
-    elif expected == "빈 값":
+    if expected == "빈 값":
         assert world.result == {"weather": {}, "air": {}}
     else:
         assert world.result["weather"]["TMP"] == int(expected.split("(")[1].rstrip(")"))

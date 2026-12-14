@@ -216,7 +216,6 @@ async def _handle_get_astronomical_info(call: ServiceCall) -> dict:
     # eval_dt: 사용자가 지정한 시각 기준으로 관측 조건 평가
     eval_dt = datetime.combine(target_date, target_time).replace(tzinfo=_KST)
     # 액션 실행으로 인한 API 호출임을 카운터에 표시
-    coordinator._update_reason = "액션"
     coordinator._inject_counter("액션")
     astro = await coordinator.calc_astronomical_for_date(lat, lon, target_date, eval_dt)
     if "error" in astro:
