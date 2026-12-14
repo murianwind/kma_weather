@@ -141,6 +141,20 @@ def call_service(hass, world, days, clock):
     world["error"] = run_on(hass, call())
 
 
+@when("천문 서비스를 오늘 날짜로 정상 호출한다")
+def call_service_ok(hass, world):
+    world["reason_before"] = world["coordinator"]._update_reason
+
+    async def call():
+        with patch("custom_components.kma_weather._geocode_ko",
+                   new_callable=AsyncMock, return_value=(37.2, 127.0, "경기도 화성시")):
+            return await hass.services.async_call(
+                DOMAIN, "get_astronomical_info",
+                {"address": "경기도 화성시 동탄면", "date": today_kst()},
+                blocking=True, return_response=True)
+    world["service_result"] = run_on(hass, call())
+
+
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
 @then("오류 없이 결과에 다음 항목이 모두 있다")
 def result_has_keys(world, datatable):
@@ -187,3 +201,9 @@ def moon_times(world, phase, rise, sets):
 @then("단기예보는 조회하지 않았다")
 def short_not_queried(world):
     assert world["fetch_spy"].await_count == 0
+
+
+@then("첫 기기의 갱신 사유는 호출 전과 같다")
+def reason_unchanged(world):
+    assert "sunrise" in world["service_result"]
+    assert world["coordinator"]._update_reason == world["reason_before"]

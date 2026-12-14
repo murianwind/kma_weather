@@ -403,6 +403,10 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                 return True
         return False
 
+    def _fallback_data(self) -> dict:
+        """갱신하지 못했을 때 돌려줄 데이터: 받아 둔 것이 있으면 그것, 없으면 빈 기본 구조 (data 는 항상 사전)."""
+        return self._cached_data or {"weather": {}, "air": {}}
+
     # ── 메인 업데이트 ───────────────────────────────────────────────────────
     async def _async_update_data(self) -> dict:
         async with self._update_lock:
@@ -422,7 +426,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
                 curr_lat, curr_lon = self._resolve_location()
                 if curr_lat is None:
-                    return self._cached_data or {"weather": {}, "air": {}}
+                    return self._fallback_data()
 
                 # ── pause_zones: 지정 존 안에 있으면 폴링 중단 ─────────────
                 # 자동 업데이트일 때만 적용
@@ -431,7 +435,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                 if _reason == "자동 업데이트" and self._pause_zones_apply():
                     self._in_pause_zone_state = self._in_pause_zone(curr_lat, curr_lon)
                     if self._in_pause_zone_state:
-                        return self._cached_data or {"weather": {}, "air": {}}
+                        return self._fallback_data()
 
                 nx, ny, reg_id_temp, reg_id_land, warn_area_code = self._resolve_area_codes(
                     curr_lat, curr_lon
@@ -450,7 +454,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     uv_area_name=uv_area_name,
                 )
                 if not new_data:
-                    return self._cached_data
+                    return self._fallback_data()
 
                 # ── 단기/중기 미신청 감지 → 캐시 초기화 + 업데이트 중단 ──────
                 short_unsub = new_data.get("_short_unsubscribed")
@@ -537,7 +541,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
             except Exception as exc:
                 _LOGGER.error("업데이트 중 오류: %s", exc)
-                return self._cached_data
+                return self._fallback_data()
 
     # ── 천문 시각 계산 ──────────────────────────────────────────────────────
 

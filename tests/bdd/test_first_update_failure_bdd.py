@@ -1,0 +1,57 @@
+"""BDD: 첫 갱신 실패 시 데이터 형태 — features/first_update_failure.feature"""
+from unittest.mock import AsyncMock
+
+import pytest
+from pytest_bdd import given, scenarios, then, when
+
+from custom_components.kma_weather import area_codes as area_codes_module
+from testkit.aio import run
+from testkit.factories import make_coordinator
+from testkit.keywords import World
+
+scenarios("features/first_update_failure.feature")
+
+CACHED = {"weather": {"TMP": 20}, "air": {}}
+
+
+@pytest.fixture
+def world():
+    area_codes_module.load_area_data()
+    return World()
+
+
+@given("아직 받아 둔 데이터가 없는 통합구성요소가 있다")
+def no_data(world):
+    world.coord = make_coordinator(location_entity="zone.home", location=(37.5, 127.0))
+    world.coord._cached_data = None
+
+
+@given("이미 받아 둔 데이터가 있는 통합구성요소가 있다")
+def has_data(world):
+    world.coord = make_coordinator(location_entity="zone.home", location=(37.5, 127.0))
+    world.coord._cached_data = CACHED
+
+
+@given("기상청이 빈 응답을 돌려준다")
+def empty_response(world):
+    world.coord.api.fetch_data = AsyncMock(return_value=None)
+
+
+@given("기상청 호출 중 오류가 난다")
+def api_error(world):
+    world.coord.api.fetch_data = AsyncMock(side_effect=RuntimeError("boom"))
+
+
+@when("갱신한다")
+def refresh(world):
+    world.result = run(world.coord._async_update_data())
+
+
+@then("결과는 빈 기본 구조이다")
+def empty_structure(world):
+    assert world.result == {"weather": {}, "air": {}}
+
+
+@then("결과는 받아 둔 데이터 그대로이다")
+def same_cached(world):
+    assert world.result is CACHED
