@@ -1,7 +1,7 @@
 """BDD: 날짜를 정해 조회하는 천문 계산과 서비스 — features/astronomical_service.feature (실제 Home Assistant + skyfield)"""
 import re
 from datetime import date, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -141,6 +141,15 @@ def call_service(hass, world, days, clock):
     world["error"] = run_on(hass, call())
 
 
+@given("첫 기기는 pause_zones 존 안에 있다")
+def first_device_in_zone(world):
+    coordinator = world["coordinator"]
+    coordinator._pause_zones_apply = lambda: True
+    coordinator._in_pause_zone = lambda lat, lon: True
+    coordinator._resolve_location = MagicMock(return_value=(37.56, 126.98))
+    coordinator.api.fetch_data = AsyncMock(return_value={"weather": {}, "air": {}})
+
+
 @when("천문 서비스를 오늘 날짜로 정상 호출한다")
 def call_service_ok(hass, world):
     world["reason_before"] = world["coordinator"]._update_reason
@@ -153,6 +162,11 @@ def call_service_ok(hass, world):
                 {"address": "경기도 화성시 동탄면", "date": today_kst()},
                 blocking=True, return_response=True)
     world["service_result"] = run_on(hass, call())
+
+
+@when("첫 기기가 자동 업데이트를 실행한다")
+def first_device_updates(hass, world):
+    run_on(hass, world["coordinator"]._async_update_data())
 
 
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
@@ -207,3 +221,8 @@ def short_not_queried(world):
 def reason_unchanged(world):
     assert "sunrise" in world["service_result"]
     assert world["coordinator"]._update_reason == world["reason_before"]
+
+
+@then("첫 기기는 기상청을 호출하지 않는다")
+def first_device_skips_api(world):
+    assert world["coordinator"].api.fetch_data.await_count == 0
