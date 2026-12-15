@@ -62,6 +62,9 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self._in_pause_zone_state = False     # 마지막으로 확인한 존 안/밖
         self._exit_detected_at: datetime | None = None
         self._last_update_ok_at: datetime | None = None   # 마지막 API 갱신 성공 시각
+        # 갱신 실패 표시: 지금 실패 중인지(다음 성공 때 풀림)와 마지막 실패 시각(기록으로 남음)
+        self.update_failed: bool = False
+        self.last_update_failed_at: datetime | None = None
         self._scheduled_pending = False       # :15 정기 업데이트가 시작되어 진행 중
 
         self._init_area_codes()
@@ -407,6 +410,12 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         """갱신하지 못했을 때 돌려줄 데이터: 받아 둔 것이 있으면 그것, 없으면 빈 기본 구조 (data 는 항상 사전)."""
         return self._cached_data or {"weather": {}, "air": {}}
 
+    def _failed_update(self) -> dict:
+        """갱신 실패를 기록하고, 대신 보여 줄 데이터(_fallback_data)를 돌려준다."""
+        self.update_failed = True
+        self.last_update_failed_at = self._now()
+        return self._fallback_data()
+
     # ── 메인 업데이트 ───────────────────────────────────────────────────────
     async def _async_update_data(self) -> dict:
         async with self._update_lock:
@@ -426,7 +435,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
                 curr_lat, curr_lon = self._resolve_location()
                 if curr_lat is None:
-                    return self._fallback_data()
+                    return self._failed_update()
 
                 # ── pause_zones: 지정 존 안에 있으면 폴링 중단 ─────────────
                 # 자동 업데이트일 때만 적용
@@ -454,7 +463,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     uv_area_name=uv_area_name,
                 )
                 if not new_data:
-                    return self._fallback_data()
+                    return self._failed_update()
 
                 # ── 단기/중기 미신청 감지 → 캐시 초기화 + 업데이트 중단 ──────
                 short_unsub = new_data.get("_short_unsubscribed")
@@ -533,6 +542,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
                 self._cached_data = new_data
                 self._last_update_ok_at = self._now()
+                self.update_failed = False
                 await self._save_approved_apis()
                 await self._save_api_calls()
                 await self._save_station_cache()
@@ -541,7 +551,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
             except Exception as exc:
                 _LOGGER.error("업데이트 중 오류: %s", exc)
-                return self._fallback_data()
+                return self._failed_update()
 
     # ── 천문 시각 계산 ──────────────────────────────────────────────────────
 
