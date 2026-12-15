@@ -122,6 +122,28 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+def _pick_astronomy_coordinator(hass: HomeAssistant) -> KMAWeatherUpdateCoordinator:
+    """천문 계산에 쓸 coordinator 를 고른다.
+
+    통합 항목이 여러 개면 설정 순서(config entry 순서)대로 보면서 skyfield 가 준비된
+    첫 항목을 쓴다. hass.data 의 순서는 재로드 등으로 바뀔 수 있어 쓰지 않는다.
+    """
+    loaded = hass.data.get(DOMAIN, {})
+    if not loaded:
+        raise HomeAssistantError(
+            "KMA Weather 통합 구성요소가 등록되지 않았습니다.\n"
+            "설정 > 기기 및 서비스에서 KMA Weather를 먼저 추가해주세요."
+        )
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        coordinator = loaded.get(entry.entry_id)
+        if coordinator is not None and coordinator._sf_eph is not None and coordinator._sf_ts is not None:
+            return coordinator
+    raise HomeAssistantError(
+        "천문 계산 라이브러리(skyfield)가 아직 준비되지 않았습니다.\n"
+        "HA 재시작 후 잠시 기다린 다음 다시 시도해주세요."
+    )
+
+
 async def _handle_get_astronomical_info(call: ServiceCall) -> dict:
     """
     HA 액션: 주소·날짜·(선택) 시각으로 천문 관측 정보를 반환한다.
@@ -196,21 +218,8 @@ async def _handle_get_astronomical_info(call: ServiceCall) -> dict:
             "한국 내 주소인지 확인해주세요."
         )
 
-    # ── 6. KMA Weather 통합 확인 ──────────────────────────────────────────
-    coordinators = list(hass.data.get(DOMAIN, {}).values())
-    if not coordinators:
-        raise HomeAssistantError(
-            "KMA Weather 통합 구성요소가 등록되지 않았습니다.\n"
-            "설정 > 기기 및 서비스에서 KMA Weather를 먼저 추가해주세요."
-        )
-    coordinator: KMAWeatherUpdateCoordinator = coordinators[0]
-
-    # ── 7. skyfield 준비 확인 ─────────────────────────────────────────────
-    if coordinator._sf_eph is None or coordinator._sf_ts is None:
-        raise HomeAssistantError(
-            "천문 계산 라이브러리(skyfield)가 아직 준비되지 않았습니다.\n"
-            "HA 재시작 후 잠시 기다린 다음 다시 시도해주세요."
-        )
+    # ── 6~7. KMA Weather 통합 확인 + skyfield 준비된 항목 선택 ───────────────
+    coordinator = _pick_astronomy_coordinator(hass)
 
     # ── 8. 천문 계산 + 단기예보 기반 관측 조건 평가 ────────────────────────
     # eval_dt: 사용자가 지정한 시각 기준으로 관측 조건 평가
