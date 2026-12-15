@@ -47,6 +47,25 @@ def cached_data(world):
     world.coord._mid_store.async_save = AsyncMock()
 
 
+PREV_AIR, PREV_POLLEN, PREV_UV = {"pm10Value": 30}, {"worst": "낮음"}, {"uv_value": 3}
+PREV_CACHES = {
+    "대기질·꽃가루·자외선 있음": {"weather": {"TMP": 20}, "air": PREV_AIR, "pollen": PREV_POLLEN, "uv": PREV_UV},
+    "대기질만 있음": {"weather": {"TMP": 20}, "air": PREV_AIR},
+    "없음": None,
+}
+EXPECTED_RESULTS = {
+    "weather 빈 값, air·pollen·uv 직전 값": {"weather": {}, "air": PREV_AIR, "pollen": PREV_POLLEN, "uv": PREV_UV},
+    "weather 빈 값, air 직전 값, pollen·uv 없음": {"weather": {}, "air": PREV_AIR, "pollen": None, "uv": None},
+    "weather 빈 값, air 빈 값, pollen·uv 없음": {"weather": {}, "air": {}, "pollen": None, "uv": None},
+}
+
+
+@given(parsers.parse('이전 캐시는 "{cache}"이다'))
+def previous_cache(world, cache):
+    world.coord._cached_data = PREV_CACHES[cache]
+    world.coord._mid_store.async_save = AsyncMock()
+
+
 @given(parsers.parse("이번 업데이트에서 {api} 가 미신청으로 판정된다"))
 def api_unsubscribed(world, api):
     flag = {"단기예보": "_short_unsubscribed", "중기예보": "_mid_unsubscribed"}[api]
@@ -100,6 +119,16 @@ def mid_cache_cleared(world):
 @then("센서 데이터는 비어 있다")
 def weather_empty(world):
     assert world.result.get("weather") == {}
+
+
+@then(parsers.parse('센서 데이터는 "{expected}"이다'))
+def result_matches(world, expected):
+    assert world.result == EXPECTED_RESULTS[expected]
+
+
+@then("저장된 캐시도 센서 데이터와 같다")
+def cache_matches_result(world):
+    assert world.coord._cached_data == world.result
 
 
 @then(parsers.parse('중지된 API 로 "{name}"가 기록된다'))

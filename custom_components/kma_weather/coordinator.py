@@ -477,7 +477,14 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     self._wf_am_today = self._wf_pm_today = None
                     shared = self._shared_counts
                     shared["api_중지"] = which
-                    empty = {"weather": {}, "air": self._cached_data.get("air", {}) if self._cached_data else {}, "pollen": self._cached_data.get("pollen") if self._cached_data else None, "uv": self._cached_data.get("uv") if self._cached_data else None}
+                    # 예보(weather)만 비우고, 다른 API 값(대기질·꽃가루·자외선)은 직전 것을 남긴다.
+                    prev = self._cached_data or {}
+                    empty = {
+                        "weather": {},
+                        "air": prev.get("air", {}),
+                        "pollen": prev.get("pollen"),
+                        "uv": prev.get("uv"),
+                    }
                     self._cached_data = empty
                     self.update_failed = False   # 응답은 정상으로 왔다 (중지 상태는 API_중지_감지 속성으로 알린다)
                     self.async_update_listeners()
