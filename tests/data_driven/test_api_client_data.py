@@ -1,15 +1,16 @@
 """데이터 드리븐: KMAWeatherAPI 생성자와 역지오코딩 — 표(tests/data_driven/cases/*.csv)만 고치면 케이스가 늘어난다.
 
   api_key_decode.csv   생성자가 API 키를 디코딩하는 규칙
-  user_agent.csv       Nominatim User-Agent 를 정하는 규칙 (속성 + 실제 요청 헤더)
+  user_agent.csv       Nominatim User-Agent 를 정하는 규칙 (만든 값 + 실제 요청 헤더)
   address_lookup.csv   _get_address 가 응답을 표시 주소로 바꾸고 실패 시 좌표로 대체하는 규칙
 """
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from custom_components.kma_weather import geocoding
 from custom_components.kma_weather.api_kma import KMAWeatherAPI
 from testkit.aio import run
 from testkit.factories import scripted_session
@@ -32,10 +33,13 @@ def test_api_key_is_decoded_once(row):
     assert api._raw_api_key == row["입력"]
 
 
-def hass_for(token):
-    if token == "(hass 없음)":
-        return None
-    return SimpleNamespace(installation_uuid=None if token == "(UUID 없음)" else token)
+def installation_id_of(row):
+    """표의 설치ID 를 _installation_id 의 결과로 돌려주는 가짜 (실제 설치 ID 읽기는 api_construction.feature)."""
+    return AsyncMock(return_value=None if row["설치ID"] == "(없음)" else row["설치ID"])
+
+
+def api_key_of(row):
+    return "" if row["api_key"] == "(없음)" else row["api_key"]
 
 
 USER_AGENT_ROWS = table_params(read_csv("user_agent.csv"), lambda r: r["분류"])
@@ -44,19 +48,18 @@ USER_AGENT_ROWS = table_params(read_csv("user_agent.csv"), lambda r: r["분류"]
 @pytest.mark.parametrize("row", USER_AGENT_ROWS)
 def test_nominatim_user_agent(row):
     """
-    [Given] hass(설치 UUID 유무) 와 API 키
-    [When]  KMAWeatherAPI 를 만든다
-    [Then]  User-Agent 가 표의 값이다 (UUID 앞 12자리, 없으면 키 해시 앞 12자리)
+    [Given] 표의 설치 ID(읽지 못하면 없음)와 API 키
+    [When]  User-Agent 를 만든다
+    [Then]  표의 값이다 (설치 ID 앞 12자리, 없으면 키 해시 앞 12자리, 둘 다 없으면 앱 이름만)
     """
-    api = KMAWeatherAPI(MagicMock(), row["api_key"], hass=hass_for(row["hass_uuid"]))
-
-    assert api._nominatim_user_agent == row["기대_User-Agent"]
+    with patch.object(geocoding, "_installation_id", installation_id_of(row)):
+        assert run(geocoding.user_agent(None, api_key_of(row))) == row["기대_User-Agent"]
 
 
 @pytest.mark.parametrize("row", USER_AGENT_ROWS)
 def test_address_request_sends_user_agent_and_korean(row):
     """
-    [Given] 정상 응답을 주는 Nominatim 과 표의 hass/키
+    [Given] 정상 응답을 주는 Nominatim 과 표의 설치 ID/키
     [When]  _get_address 를 호출한다
     [Then]  요청 헤더에 그 User-Agent 와 Accept-Language=ko 가 실린다
     """
@@ -69,11 +72,24 @@ def test_address_request_sends_user_agent_and_korean(row):
         return original_get(*args, **kwargs)
 
     session.get = spy_get
-    api = KMAWeatherAPI(session, row["api_key"], hass=hass_for(row["hass_uuid"]))
+    api = KMAWeatherAPI(session, api_key_of(row))
 
-    run(api._get_address(LAT, LON))
+    with patch.object(geocoding, "_installation_id", installation_id_of(row)):
+        run(api._get_address(LAT, LON))
 
     assert sent["headers"] == {"User-Agent": row["기대_User-Agent"], "Accept-Language": "ko"}
+
+
+@pytest.mark.parametrize("not_hass", [None, MagicMock(), SimpleNamespace(data={})], ids=["없음", "MagicMock", "다른 객체"])
+def test_installation_id_needs_home_assistant(not_hass):
+    """
+    [Given] Home Assistant 객체가 아닌 값
+    [When]  설치 ID 를 읽는다
+    [Then]  Home Assistant 의 설치 ID 저장소를 건드리지 않고 None 이다
+    """
+    with patch("homeassistant.helpers.instance_id.async_get", AsyncMock(return_value="x")) as read:
+        assert run(geocoding._installation_id(not_hass)) is None
+    read.assert_not_awaited()
 
 
 def address_outcomes(token):

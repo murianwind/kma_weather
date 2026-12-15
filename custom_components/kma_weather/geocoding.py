@@ -4,7 +4,7 @@
 Nominatim 이용 정책(https://operations.osmfoundation.org/policies/nominatim/):
   - 초당 1회 이하 호출 → 두 호출이 프로세스 전체에서 하나의 호출 간격(_GATE)을 나눠 쓴다.
   - 결과 캐싱 → 주소 검색은 여기서, 좌표의 주소는 api_kma 의 좌표별 캐시가 맡는다.
-  - 앱을 알아볼 수 있는 User-Agent → build_user_agent 한 곳에서 만든다.
+  - 앱을 알아볼 수 있는 User-Agent → user_agent 한 곳에서 Home Assistant 설치 ID 로 만든다.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from typing import Awaitable, Callable
 
 import aiohttp
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import instance_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,11 +37,22 @@ GeocodeResult = tuple[float | None, float | None, str | None]
 _NOT_FOUND: GeocodeResult = (None, None, None)
 
 
-def build_user_agent(hass: HomeAssistant | None, api_key: str | None = None) -> str:
-    """설치마다 다른 User-Agent. 설치 UUID 앞 12자리, 없으면 API 키 SHA-1 앞 12자리, 둘 다 없으면 앱 이름만."""
-    uuid = getattr(hass, "installation_uuid", None) if hass else None
-    if uuid:
-        return f"{_USER_AGENT_BASE}/{uuid.replace('-', '')[:12]}"
+async def _installation_id(hass: HomeAssistant | None) -> str | None:
+    """Home Assistant 설치 ID. Home Assistant 객체가 아니거나 읽지 못하면 None."""
+    if not isinstance(hass, HomeAssistant):
+        return None
+    try:
+        return await instance_id.async_get(hass)
+    except Exception as err:  # noqa: BLE001 - 설치 ID 가 없어도 요청은 보낸다
+        _LOGGER.debug("Home Assistant 설치 ID 를 읽지 못함: %s", err)
+        return None
+
+
+async def user_agent(hass: HomeAssistant | None, api_key: str | None = None) -> str:
+    """설치마다 다른 User-Agent. 설치 ID 앞 12자리, 없으면 API 키 SHA-1 앞 12자리, 둘 다 없으면 앱 이름만."""
+    installation = await _installation_id(hass)
+    if installation:
+        return f"{_USER_AGENT_BASE}/{installation.replace('-', '')[:12]}"
     if api_key:
         return f"{_USER_AGENT_BASE}/{hashlib.sha1(api_key.encode()).hexdigest()[:12]}"
     return _USER_AGENT_BASE
@@ -55,6 +67,7 @@ class RequestGate:
 
     차례(다음에 나갈 수 있는 시각)를 잠금 없이 먼저 예약한 뒤 그때까지 기다리므로, 동시에 불러도
     요청은 예약한 순서대로 간격을 두고 나간다. 이벤트 루프에 묶이는 asyncio.Lock 을 쓰지 않는다.
+    기다리다 취소되면, 그 뒤로 예약한 차례가 없을 때에만 차례를 돌려준다(뒤 차례들을 당기지는 않는다).
     """
 
     def __init__(self, interval: float = _MIN_INTERVAL) -> None:
@@ -66,12 +79,19 @@ class RequestGate:
         start = now if self._next_allowed is None else max(now, self._next_allowed)
         self._next_allowed = start + self._interval
         if start > now:
-            await asyncio.sleep(start - now)
+            try:
+                await asyncio.sleep(start - now)
+            except asyncio.CancelledError:
+                if self._next_allowed == start + self._interval:
+                    self._next_allowed = start
+                raise
 
 
 _GATE = RequestGate()
 # 주소 → (결과, 저장 시각). 가장 오래 묻지 않은 주소가 맨 앞에 온다.
 _search_cache: OrderedDict[str, tuple[GeocodeResult, float]] = OrderedDict()
+# 주소 → 진행 중인 검색. 같은 주소를 동시에 물으면 이 검색 하나를 함께 기다린다.
+_in_flight: dict[str, asyncio.Task[GeocodeResult]] = {}
 
 
 def _cached_search(key: str) -> GeocodeResult | None:
@@ -95,32 +115,47 @@ def _remember_search(key: str, result: GeocodeResult) -> None:
 
 
 async def search_address(hass: HomeAssistant, address: str) -> GeocodeResult:
-    """한국어 주소를 (위도, 경도, 표시 이름)으로 바꾼다. 찾지 못하거나 실패하면 (None, None, None)."""
+    """한국어 주소를 (위도, 경도, 표시 이름)으로 바꾼다. 찾지 못하거나 실패하면 (None, None, None).
+
+    찾은 주소와 찾지 못한 주소(빈 목록)는 기억하고, 연결 오류 같은 실패는 기억하지 않는다.
+    """
     key = address.strip()
     cached = _cached_search(key)
     if cached is not None:
         return cached
-    result = await _request_search(hass, key)
+    task = _in_flight.get(key)
+    if task is None:
+        task = _in_flight[key] = asyncio.ensure_future(_search_and_remember(hass, key))
+    # 기다리던 쪽이 취소돼도 함께 기다리는 다른 쪽을 위해 검색 자체는 끝까지 진행한다.
+    return await asyncio.shield(task)
+
+
+async def _search_and_remember(hass: HomeAssistant, key: str) -> GeocodeResult:
+    try:
+        result = await _request_search(hass, key)
+    except Exception as err:  # noqa: BLE001 - 어떤 실패든 "찾지 못함"으로 돌려준다
+        _LOGGER.error("주소 지오코딩 실패 (%s): %s", key, err)
+        return _NOT_FOUND
+    finally:
+        _in_flight.pop(key, None)
     _remember_search(key, result)
     return result
 
 
 async def _request_search(hass: HomeAssistant, address: str) -> GeocodeResult:
+    """주소 검색 요청 한 번. 결과가 없으면 _NOT_FOUND, 요청·해석에 실패하면 예외."""
     await _GATE.wait_turn()
-    try:
-        async with async_get_clientsession(hass).get(
-            f"{NOMINATIM_URL}/search",
-            params={"q": address, "format": "json", "limit": 1, "countrycodes": "kr", "addressdetails": "1"},
-            headers=request_headers(build_user_agent(hass)),
-            timeout=aiohttp.ClientTimeout(total=_SEARCH_TIMEOUT),
-        ) as resp:
-            results = await resp.json(content_type=None)
-            if results:
-                first = results[0]
-                return float(first["lat"]), float(first["lon"]), first.get("display_name")
-    except Exception as err:  # noqa: BLE001 - 어떤 실패든 "찾지 못함"으로 돌려준다
-        _LOGGER.error("주소 지오코딩 실패 (%s): %s", address, err)
-    return _NOT_FOUND
+    async with async_get_clientsession(hass).get(
+        f"{NOMINATIM_URL}/search",
+        params={"q": address, "format": "json", "limit": 1, "countrycodes": "kr", "addressdetails": "1"},
+        headers=request_headers(await user_agent(hass)),
+        timeout=aiohttp.ClientTimeout(total=_SEARCH_TIMEOUT),
+    ) as resp:
+        results = await resp.json(content_type=None)
+    if not results:
+        return _NOT_FOUND
+    first = results[0]
+    return float(first["lat"]), float(first["lon"]), first.get("display_name")
 
 
 async def reverse_address(

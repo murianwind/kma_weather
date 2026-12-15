@@ -266,8 +266,6 @@ class KMAWeatherAPI:
         self._cached_station_code: str | None = None
         self._warn_page_fetch_failed_notified = False  # 페이지 실패 경고 중복 방지용
 
-        self._nominatim_user_agent = geocoding.build_user_agent(hass, self.api_key)
-
         self._cache_forecast_map: dict = {}
         self._cache_mid_ta: dict = {}
         self._cache_mid_land: dict = {}
@@ -545,7 +543,8 @@ class KMAWeatherAPI:
         cached = self._address_cache
         if cached and cached[0] == key and (cached[2] or _monotonic() - cached[3] < _ADDRESS_RETRY_INTERVAL):
             return cached[1]
-        address, found = await geocoding.reverse_address(self._fetch, self._nominatim_user_agent, lat, lon)
+        user_agent = await geocoding.user_agent(self.hass, self.api_key)
+        address, found = await geocoding.reverse_address(self._fetch, user_agent, lat, lon)
         self._address_cache = (key, address, found, _monotonic())
         return address
 

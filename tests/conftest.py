@@ -29,9 +29,10 @@ def fast_sleep():
 
 @pytest.fixture(autouse=True)
 def fresh_nominatim_state(monkeypatch):
-    """Nominatim 호출 간격과 주소 검색 캐시는 프로세스 전체가 나눠 쓰므로, 테스트마다 새것으로 둔다."""
+    """Nominatim 호출 간격·주소 검색 캐시·진행 중인 검색은 프로세스 전체가 나눠 쓰므로, 테스트마다 새것으로 둔다."""
     monkeypatch.setattr(geocoding, "_GATE", geocoding.RequestGate())
     monkeypatch.setattr(geocoding, "_search_cache", type(geocoding._search_cache)())
+    monkeypatch.setattr(geocoding, "_in_flight", {})
 
 
 @pytest.fixture(autouse=True)

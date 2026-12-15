@@ -1,6 +1,5 @@
 """BDD: Nominatim 이용 정책(호출 간격, 캐시, User-Agent) — features/nominatim_policy.feature"""
 import asyncio
-import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,6 +21,11 @@ class FakeResponse:
         self._payload = payload
 
     async def json(self, content_type=None):
+        # 실제 응답처럼 이벤트 루프에 한 번 양보한다 (그동안 다른 검색이 끼어들 수 있게)
+        loop = asyncio.get_running_loop()
+        turn = loop.create_future()
+        loop.call_soon(turn.set_result, None)
+        await turn
         return self._payload
 
     async def __aenter__(self):
@@ -34,9 +38,12 @@ class FakeResponse:
 @pytest.fixture
 def world(monkeypatch):
     clock = {"now": START}
-    w = World(clock=clock, requests=[], answers={}, hass=SimpleNamespace(installation_uuid=None))
+    w = World(clock=clock, requests=[], answers={}, hass=SimpleNamespace())
 
     async def advance(seconds):
+        if w.get("cancel_next_wait"):
+            w.cancel_next_wait = False
+            raise asyncio.CancelledError
         clock["now"] += seconds
 
     def search_get(url, **kwargs):
@@ -79,9 +86,10 @@ def answers_error(world, address):
     world.answers[address] = OSError("connection reset")
 
 
-@given(parsers.parse('Home Assistant 설치 UUID 는 "{uuid}" 이다'))
-def installation_uuid(world, uuid):
-    world.hass = SimpleNamespace(installation_uuid=None if uuid == "(없음)" else uuid)
+@given(parsers.parse('Home Assistant 설치 ID 는 "{installation_id}" 이다'))
+def installation_id(world, monkeypatch, installation_id):
+    value = None if installation_id == "(읽지 못함)" else installation_id
+    monkeypatch.setattr(geocoding, "_installation_id", AsyncMock(return_value=value))
 
 
 # ── 만일 (When) ──────────────────────────────────────────────────────────────
@@ -92,13 +100,57 @@ def search_at_once(world, names):
     async def all_at_once():
         return await asyncio.gather(*(geocoding.search_address(world.hass, a) for a in addresses))
 
-    run(all_at_once())
+    world.results = run(all_at_once())
 
 
 @when(parsers.parse('"{address}" 을 검색한다'))
 @when(parsers.parse('"{address}" 를 검색한다'))
 def search_once(world, address):
     search(world, address)
+
+
+@when(parsers.parse('"{address}" 을 검색하다가 기다리는 중에 취소된다'))
+def search_cancelled_while_waiting(world, address):
+    world.cancel_next_wait = True
+    with pytest.raises(asyncio.CancelledError):
+        search(world, address)
+
+
+def reserve_turns(world, count):
+    """호출 간격 차례만 count 개 받는다. 기다려야 하는 차례는 취소될 때까지 기다린 채로 둔다."""
+    async def hold(seconds):
+        world.turns.append(world.clock["now"] + seconds - START)
+        await asyncio.get_running_loop().create_future()
+
+    async def reserve():
+        with patch("custom_components.kma_weather.geocoding.asyncio.sleep", side_effect=hold):
+            for _ in range(count):
+                task = asyncio.ensure_future(geocoding._GATE.wait_turn())
+                await asyncio.wait([task], timeout=0)  # 차례를 예약할 때까지 한 번 돌린다
+                if task.done():
+                    world.turns.append(world.clock["now"] - START)
+                world.waiting.append(task)
+
+    world.loop.run_until_complete(reserve())
+
+
+@when("요청 3개가 차례를 받은 뒤 두 번째가 기다리다 취소된다")
+def reserve_three_cancel_second(world):
+    world.loop = asyncio.new_event_loop()
+    world.turns, world.waiting = [], []
+    reserve_turns(world, 3)
+    world.waiting[1].cancel()
+    world.loop.run_until_complete(asyncio.wait([world.waiting[1]]))
+    world.turns.pop(1)
+
+
+@when("요청 2개가 더 차례를 받는다")
+def reserve_two_more(world):
+    reserve_turns(world, 2)
+    for task in world.waiting:
+        task.cancel()
+    world.loop.run_until_complete(asyncio.wait(world.waiting))
+    world.loop.close()
 
 
 @when(parsers.parse('{seconds:g}초 뒤에 "{address}" 을 검색한다'))
@@ -135,6 +187,11 @@ def request_times(world, times):
     assert [r["at"] - START for r in world.requests] == expected
 
 
+@then(parsers.parse("남은 요청의 차례는 {times} 초이다"))
+def remaining_turns(world, times):
+    assert world.turns == [float(t) for t in times.split(",")]
+
+
 @then(parsers.parse("Nominatim 요청은 {count:d}번이다"))
 def request_count(world, count):
     assert len(world.requests) == count
@@ -143,6 +200,11 @@ def request_count(world, count):
 @then(parsers.parse('검색 결과는 위도 {lat:f}, 경도 {lon:f}, 이름 "{name}" 이다'))
 def result_is(world, lat, lon, name):
     assert world.result == (lat, lon, name)
+
+
+@then(parsers.parse('두 검색 결과는 모두 위도 {lat:f}, 경도 {lon:f}, 이름 "{name}" 이다'))
+def both_results_are(world, lat, lon, name):
+    assert world.results == [(lat, lon, name), (lat, lon, name)]
 
 
 @then("검색 결과는 찾지 못함이다")
@@ -158,3 +220,8 @@ def sent_user_agent(world, user_agent):
 @then(parsers.parse('요청의 Accept-Language 는 "{language}" 이다'))
 def sent_language(world, language):
     assert world.requests[-1]["headers"]["Accept-Language"] == language
+
+
+@then(parsers.parse('두 요청의 User-Agent 는 모두 "{user_agent}" 이다'))
+def both_user_agents(world, user_agent):
+    assert [r["headers"]["User-Agent"] for r in world.requests] == [user_agent, user_agent]
