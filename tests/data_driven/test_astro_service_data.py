@@ -160,3 +160,21 @@ async def test_astro_service_picks_ready_entry_in_setup_order(row, hass):
     counted = {name for name, c in coordinators.items() if c._inject_counter.call_count}
     assert used == counted == {row["기대"]}
 
+
+
+async def test_astro_service_geocodes_with_first_loaded_entry_api_key(hass):
+    """
+    [Given] 통합 항목 두 개(설정 순서 A, B)가 불러와져 있고 각각 API 키가 다름
+    [When]  천문 정보 서비스를 호출한다
+    [Then]  주소 검색에는 설정 순서상 첫 항목의 API 키가 넘어간다 (설치 ID 를 못 읽을 때 User-Agent 를 정하는 데만 쓰임)
+    """
+    coordinators = load_entries(hass, ["A", "B"], ["B", "A"], {"A": True, "B": True})
+    for name, coordinator in coordinators.items():
+        coordinator.api.api_key = f"key_{name}"
+        coordinator.calc_astronomical_for_date = AsyncMock(return_value={"sunrise": "06:00"})
+    search = AsyncMock(return_value=(37.5, 126.9, "서울"))
+
+    with patch("custom_components.kma_weather.geocoding.search_address", search):
+        await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
+
+    search.assert_awaited_once_with(hass, "서울", api_key="key_A")

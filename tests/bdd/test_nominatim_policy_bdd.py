@@ -72,7 +72,7 @@ def world(monkeypatch):
 
 
 def search(world, address):
-    world.result = run(geocoding.search_address(world.hass, address))
+    world.result = run(geocoding.search_address(world.hass, address, api_key=world.get("api_key")))
 
 
 # ── 조건 (Given) ─────────────────────────────────────────────────────────────
@@ -84,6 +84,23 @@ def answers_empty(world, address):
 @given(parsers.parse('Nominatim 이 "{address}" 에 연결 오류를 낸다'))
 def answers_error(world, address):
     world.answers[address] = OSError("connection reset")
+
+
+@given(parsers.parse('통합 항목의 API 키는 "{api_key}" 이다'))
+def entry_api_key(world, api_key):
+    world.api_key = world.api.api_key = api_key
+
+
+@given(parsers.parse("Home Assistant 설치 ID 를 처음 읽는 데 {seconds:d}초가 걸린다"))
+def slow_installation_id(world, monkeypatch, seconds):
+    reads = []
+
+    async def read_slowly(hass):
+        if not reads:  # Home Assistant 는 처음 읽은 설치 ID 를 기억한다
+            world.clock["now"] += seconds
+        reads.append(hass)
+        return "0123456789abcdef"
+    monkeypatch.setattr(geocoding, "_installation_id", read_slowly)
 
 
 @given(parsers.parse('Home Assistant 설치 ID 는 "{installation_id}" 이다'))
@@ -153,6 +170,20 @@ def reserve_two_more(world):
     world.loop.close()
 
 
+@when(parsers.parse('"{address}" 을 두 곳에서 동시에 검색하다가 먼저 부른 쪽이 취소된다'))
+def search_twice_cancel_first(world, address):
+    async def scenario():
+        first = asyncio.ensure_future(geocoding.search_address(world.hass, address))
+        second = asyncio.ensure_future(geocoding.search_address(world.hass, address))
+        await asyncio.wait([first, second], timeout=0)  # 둘 다 진행 중인 검색을 기다리게 한다
+        first.cancel()
+        result = await second
+        assert first.cancelled()
+        return result
+
+    world.result = run(scenario())
+
+
 @when(parsers.parse('{seconds:g}초 뒤에 "{address}" 을 검색한다'))
 def search_later(world, seconds, address):
     world.clock["now"] += seconds
@@ -200,6 +231,17 @@ def request_count(world, count):
 @then(parsers.parse('검색 결과는 위도 {lat:f}, 경도 {lon:f}, 이름 "{name}" 이다'))
 def result_is(world, lat, lon, name):
     assert world.result == (lat, lon, name)
+
+
+@then(parsers.parse('남은 쪽의 검색 결과는 위도 {lat:f}, 경도 {lon:f}, 이름 "{name}" 이다'))
+def remaining_result_is(world, lat, lon, name):
+    assert world.result == (lat, lon, name)
+
+
+@then(parsers.parse('"{address}" 을 다시 검색해도 Nominatim 요청은 {count:d}번이다'))
+def search_again_is_cached(world, address, count):
+    search(world, address)
+    assert len(world.requests) == count
 
 
 @then(parsers.parse('두 검색 결과는 모두 위도 {lat:f}, 경도 {lon:f}, 이름 "{name}" 이다'))
