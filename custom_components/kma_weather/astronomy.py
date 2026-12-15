@@ -35,6 +35,11 @@ class AstronomyMixin:
         if SKYFIELD_OK:
             hass.async_create_task(self._async_init_skyfield(skyfield_data_dir(hass)))
 
+    @property
+    def astronomy_ready(self) -> bool:
+        """천문 계산에 필요한 시간 척도와 천체력이 모두 읽혔는지."""
+        return self._sf_ts is not None and self._sf_eph is not None
+
     async def _async_init_skyfield(self, sf_dir: str) -> None:
         import asyncio
         try:

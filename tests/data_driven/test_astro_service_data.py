@@ -3,6 +3,7 @@
   time_parse.csv            _parse_time_str 의 입력 → 시각/오류
   geocode_results.csv       _geocode_ko 의 Nominatim 응답 → 좌표
   astro_service_errors.csv  _handle_get_astronomical_info 가 계산 전에 거르는 입력·환경 오류
+  astro_coordinator_pick.csv 통합 항목이 여러 개일 때 계산에 쓰는 항목
 (천문 계산 자체는 test_astronomy_data.py 와 features/astronomical_service.feature)
 """
 from datetime import datetime, time, timedelta
@@ -12,6 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kma_weather.__init__ import (
     _geocode_ko, _handle_get_astronomical_info, _parse_time_str)
@@ -86,13 +88,32 @@ def build_call(hass, row):
     return call
 
 
+def fake_coordinator(ready: bool):
+    """천문 라이브러리 준비 여부와 계산 결과만 정한 coordinator 대역."""
+    coordinator = MagicMock()
+    coordinator.astronomy_ready = ready
+    coordinator.calc_astronomical_for_date = AsyncMock(return_value={"error": "Unknown Calc Error"})
+    return coordinator
+
+
+def load_entries(hass, setup_order: list[str], loaded_order: list[str], ready: dict[str, bool]) -> dict:
+    """설정 순서대로 config entry 를 등록하고, 불러온 순서대로 hass.data 에 coordinator 를 넣는다.
+
+    loaded_order 에만 있는 이름은 설정 목록에 없이 불러온 항목(준비됨)이 된다.
+    """
+    for name in setup_order:
+        MockConfigEntry(domain=DOMAIN, title=name, entry_id=f"entry_{name}").add_to_hass(hass)
+    coordinators = {name: fake_coordinator(ready.get(name, True)) for name in loaded_order}
+    hass.data[DOMAIN] = {f"entry_{name}": coordinators[name] for name in loaded_order}
+    return coordinators
+
+
 def prepare_environment(hass, token):
     """환경 토큰: 통합없음 / 라이브러리없음 / 계산오류 / 정상준비 (뒤로 갈수록 더 준비된 상태)."""
-    coordinator = MagicMock()
-    coordinator._sf_eph = None if token == "라이브러리없음" else MagicMock()
-    coordinator._sf_ts = MagicMock()
-    coordinator.calc_astronomical_for_date = AsyncMock(return_value={"error": "Unknown Calc Error"})
-    hass.data[DOMAIN] = {} if token == "통합없음" else {"entry": coordinator}
+    if token == "통합없음":
+        hass.data[DOMAIN] = {}
+        return
+    load_entries(hass, ["entry"], ["entry"], {"entry": token != "라이브러리없음"})
 
 
 @pytest.mark.parametrize("row", table_params(read_csv("astro_service_errors.csv"), lambda r: r["분류"]))
@@ -108,3 +129,34 @@ async def test_astro_service_rejects_before_calculation(row, hass):
     with patch("custom_components.kma_weather.__init__._geocode_ko", AsyncMock(return_value=coords)):
         with pytest.raises(HomeAssistantError, match=row["기대_오류"]):
             await _handle_get_astronomical_info(build_call(hass, row))
+
+
+# ── _handle_get_astronomical_info: 계산에 쓸 항목 고르기 ─────────────────────
+@pytest.mark.parametrize("row", table_params(read_csv("astro_coordinator_pick.csv"), lambda r: r["분류"]))
+async def test_astro_service_picks_ready_entry_in_setup_order(row, hass):
+    """
+    [Given] 통합 항목 여러 개(설정 순서, 불러온 순서, 천문 라이브러리 준비 여부가 표와 같음)
+    [When]  천문 정보 서비스를 정상 입력으로 호출한다
+    [Then]  설정 순서상 천문 라이브러리가 준비된 첫 항목으로 계산하고 호출 카운터도 그 항목에만 쌓는다.
+            준비된 항목이 없으면 안내 문구가 담긴 HomeAssistantError
+    """
+    pairs = [item.split(":") for item in row["항목"].split(";")]
+    setup_order = [name for name, _ in pairs]
+    loaded_order = {"(같음)": setup_order, "(없음)": []}.get(row["불러온순서"]) or row["불러온순서"].split(";")
+    coordinators = load_entries(hass, setup_order, loaded_order, {name: flag == "O" for name, flag in pairs})
+    for coordinator in coordinators.values():
+        coordinator.calc_astronomical_for_date = AsyncMock(return_value={"sunrise": "06:00"})
+    call = build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"})
+
+    with patch("custom_components.kma_weather.__init__._geocode_ko", AsyncMock(return_value=(37.5, 126.9, "서울"))):
+        if row["기대"].startswith("오류:"):
+            with pytest.raises(HomeAssistantError, match=row["기대"].removeprefix("오류:")):
+                await _handle_get_astronomical_info(call)
+            return
+        result = await _handle_get_astronomical_info(call)
+
+    assert result["sunrise"] == "06:00"
+    used = {name for name, c in coordinators.items() if c.calc_astronomical_for_date.await_count}
+    counted = {name for name, c in coordinators.items() if c._inject_counter.call_count}
+    assert used == counted == {row["기대"]}
+
