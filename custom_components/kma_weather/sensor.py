@@ -393,6 +393,13 @@ class KMACustomSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
                 attrs["API_중지_감지"] = f"{api_중지} 미신청 또는 중지됨"
             return attrs
 
+        # ── 업데이트 시간 센서: 갱신 실패 표시 (데이터 유무와 무관) ──────────
+        if self._type == "last_updated":
+            return {
+                "갱신_실패": self.coordinator.update_failed,
+                "마지막_실패_시각": self.coordinator.last_update_failed_at,
+            }
+
         if not self.coordinator.data:
             return None
 

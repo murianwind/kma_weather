@@ -66,7 +66,7 @@
 | 센서 | 설명 |
 |---|---|
 | `sensor.PREFIX_location` | 현재 위치 (읍면동 주소). 속성: 격자좌표, 중기예보 구역코드, 에어코리아 측정소, 좌표, 꽃가루/자외선지수 조회 지역 |
-| `sensor.PREFIX_last_updated` | 마지막 업데이트 시각 |
+| `sensor.PREFIX_last_updated` | 마지막으로 갱신에 성공한 시각. 갱신에 실패하면 직전 값과 이 시각을 그대로 둡니다. 속성: `갱신_실패`(지금 갱신에 실패하고 있으면 true, 다음 성공 때 false), `마지막_실패_시각`. pause_zones 존 안에서는 갱신을 쉬므로 `갱신_실패`가 존에 들어가기 전 상태 그대로 남습니다 |
 | `sensor.PREFIX_api_expire` | API 잔여일수 |
 | `sensor.PREFIX_api_calls_today` | 오늘 API 호출 횟수 (자정 자동 초기화, HA 재시작 후 복구). 속성: API별 세부 횟수(`단기예보`, `중기예보`, `에어코리아_측정소`, `에어코리아_대기`, `기상특보`, `꽃가루`, `자외선지수`), `집계일` |
 | `sensor.PREFIX_sunrise` | 다음 일출 시각 |
