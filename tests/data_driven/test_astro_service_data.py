@@ -178,3 +178,21 @@ async def test_astro_service_geocodes_with_first_loaded_entry_api_key(hass):
         await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
 
     search.assert_awaited_once_with(hass, "서울", api_key="key_A")
+
+
+@pytest.mark.parametrize(("setup_order", "loaded_order"), [([], []), (["A"], []), ([], ["X"])],
+                         ids=["통합 없음", "설정만 있고 불러오지 않음", "설정 목록에 없이 불러옴"])
+async def test_astro_service_geocodes_without_api_key_when_no_listed_entry_is_loaded(hass, setup_order, loaded_order):
+    """
+    [Given] 설정 목록에 있으면서 불러온 통합 항목이 없음
+    [When]  천문 정보 서비스를 호출한다
+    [Then]  주소 검색에는 API 키 없이(None) 넘어간다 (그 뒤 "등록되지 않음" 안내로 끝난다)
+    """
+    load_entries(hass, setup_order, loaded_order, {})
+    search = AsyncMock(return_value=(37.5, 126.9, "서울"))
+
+    with patch("custom_components.kma_weather.geocoding.search_address", search):
+        with pytest.raises(HomeAssistantError, match="등록되지 않았습니다"):
+            await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
+
+    search.assert_awaited_once_with(hass, "서울", api_key=None)
