@@ -1,7 +1,7 @@
 """데이터 드리븐: 천문 정보 서비스 입력 처리 — 시각 해석 / 주소 지오코딩 / 계산 전 점검 순서.
 
   time_parse.csv            _parse_time_str 의 입력 → 시각/오류
-  geocode_results.csv       _geocode_ko 의 Nominatim 응답 → 좌표
+  geocode_results.csv       geocoding.search_address 의 Nominatim 응답 → 좌표
   astro_service_errors.csv  _handle_get_astronomical_info 가 계산 전에 거르는 입력·환경 오류
   astro_coordinator_pick.csv 통합 항목이 여러 개일 때 계산에 쓰는 항목
 (천문 계산 자체는 test_astronomy_data.py 와 features/astronomical_service.feature)
@@ -15,9 +15,9 @@ from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.kma_weather.__init__ import (
-    _geocode_ko, _handle_get_astronomical_info, _parse_time_str)
+from custom_components.kma_weather.__init__ import _handle_get_astronomical_info, _parse_time_str
 from custom_components.kma_weather.const import DOMAIN
+from custom_components.kma_weather.geocoding import search_address
 from testkit.tables import read_csv, table_params
 
 KST = ZoneInfo("Asia/Seoul")
@@ -41,7 +41,7 @@ def test_parse_time_str(row):
         assert _parse_time_str(text) == time.fromisoformat(row["기대"])
 
 
-# ── _geocode_ko ───────────────────────────────────────────────────────────────
+# ── geocoding.search_address ─────────────────────────────────────────────────
 GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
 
 
@@ -59,7 +59,7 @@ def register_geocode(aioclient_mock, token):
 
 
 @pytest.mark.parametrize("row", table_params(read_csv("geocode_results.csv"), lambda r: r["분류"]))
-async def test_geocode_ko(row, hass, aioclient_mock):
+async def test_search_address(row, hass, aioclient_mock):
     """
     [Given] Nominatim 이 표의 응답(결과 / 빈 목록 / 이상한 값 / 연결 오류)을 돌려줌
     [When]  한국어 주소를 위·경도로 바꾼다
@@ -67,7 +67,7 @@ async def test_geocode_ko(row, hass, aioclient_mock):
     """
     register_geocode(aioclient_mock, row["응답"])
 
-    result = await _geocode_ko(hass, "주소")
+    result = await search_address(hass, "주소")
 
     if row["기대"] == "(실패)":
         assert result == (None, None, None)
@@ -126,7 +126,7 @@ async def test_astro_service_rejects_before_calculation(row, hass):
     prepare_environment(hass, row["환경"])
     coords = (None, None, None) if row["좌표"] == "(실패)" else (*map(float, row["좌표"].split(";")), "서울")
 
-    with patch("custom_components.kma_weather.__init__._geocode_ko", AsyncMock(return_value=coords)):
+    with patch("custom_components.kma_weather.geocoding.search_address", AsyncMock(return_value=coords)):
         with pytest.raises(HomeAssistantError, match=row["기대_오류"]):
             await _handle_get_astronomical_info(build_call(hass, row))
 
@@ -148,7 +148,7 @@ async def test_astro_service_picks_ready_entry_in_setup_order(row, hass):
         coordinator.calc_astronomical_for_date = AsyncMock(return_value={"sunrise": "06:00"})
     call = build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"})
 
-    with patch("custom_components.kma_weather.__init__._geocode_ko", AsyncMock(return_value=(37.5, 126.9, "서울"))):
+    with patch("custom_components.kma_weather.geocoding.search_address", AsyncMock(return_value=(37.5, 126.9, "서울"))):
         if row["기대"].startswith("오류:"):
             with pytest.raises(HomeAssistantError, match=row["기대"].removeprefix("오류:")):
                 await _handle_get_astronomical_info(call)
@@ -160,3 +160,39 @@ async def test_astro_service_picks_ready_entry_in_setup_order(row, hass):
     counted = {name for name, c in coordinators.items() if c._inject_counter.call_count}
     assert used == counted == {row["기대"]}
 
+
+
+async def test_astro_service_geocodes_with_first_loaded_entry_api_key(hass):
+    """
+    [Given] 통합 항목 두 개(설정 순서 A, B)가 불러와져 있고 각각 API 키가 다름
+    [When]  천문 정보 서비스를 호출한다
+    [Then]  주소 검색에는 설정 순서상 첫 항목의 API 키가 넘어간다 (설치 ID 를 못 읽을 때 User-Agent 를 정하는 데만 쓰임)
+    """
+    coordinators = load_entries(hass, ["A", "B"], ["B", "A"], {"A": True, "B": True})
+    for name, coordinator in coordinators.items():
+        coordinator.api.api_key = f"key_{name}"
+        coordinator.calc_astronomical_for_date = AsyncMock(return_value={"sunrise": "06:00"})
+    search = AsyncMock(return_value=(37.5, 126.9, "서울"))
+
+    with patch("custom_components.kma_weather.geocoding.search_address", search):
+        await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
+
+    search.assert_awaited_once_with(hass, "서울", api_key="key_A")
+
+
+@pytest.mark.parametrize(("setup_order", "loaded_order"), [([], []), (["A"], []), ([], ["X"])],
+                         ids=["통합 없음", "설정만 있고 불러오지 않음", "설정 목록에 없이 불러옴"])
+async def test_astro_service_geocodes_without_api_key_when_no_listed_entry_is_loaded(hass, setup_order, loaded_order):
+    """
+    [Given] 설정 목록에 있으면서 불러온 통합 항목이 없음
+    [When]  천문 정보 서비스를 호출한다
+    [Then]  주소 검색에는 API 키 없이(None) 넘어간다 (그 뒤 "등록되지 않음" 안내로 끝난다)
+    """
+    load_entries(hass, setup_order, loaded_order, {})
+    search = AsyncMock(return_value=(37.5, 126.9, "서울"))
+
+    with patch("custom_components.kma_weather.geocoding.search_address", search):
+        with pytest.raises(HomeAssistantError, match="등록되지 않았습니다"):
+            await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
+
+    search.assert_awaited_once_with(hass, "서울", api_key=None)

@@ -8,6 +8,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 # 모듈이 먼저 import되어 있어야 한다. 테스트 파일 하나만 단독 실행해도 동작하도록 미리 import.
 import custom_components.kma_weather.api_kma  # noqa: F401
 import custom_components.kma_weather.coordinator  # noqa: F401
+from custom_components.kma_weather import geocoding
 
 # 1. DNS 스레드 패치
 @pytest.fixture(autouse=True)
@@ -25,6 +26,14 @@ def fast_sleep():
          patch("custom_components.kma_weather.api_kma.asyncio.sleep", return_value=None), \
          patch("custom_components.kma_weather.asyncio.sleep", return_value=None):
         yield
+
+@pytest.fixture(autouse=True)
+def fresh_nominatim_state(monkeypatch):
+    """Nominatim 호출 간격·주소 검색 캐시·진행 중인 검색은 프로세스 전체가 나눠 쓰므로, 테스트마다 새것으로 둔다."""
+    monkeypatch.setattr(geocoding, "_GATE", geocoding.RequestGate())
+    monkeypatch.setattr(geocoding, "_search_cache", type(geocoding._search_cache)())
+    monkeypatch.setattr(geocoding, "_in_flight", {})
+
 
 @pytest.fixture(autouse=True)
 def shared_skyfield_cache(monkeypatch):

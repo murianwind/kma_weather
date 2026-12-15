@@ -64,7 +64,7 @@ def test_fetch_retry_and_failure_log(row, caplog):
 # ── 요청 timeout 은 항상 aiohttp.ClientTimeout ───────────────────────────────
 def timeout_of_request(call, argument):
     """호출 경로별로 실제 요청에 실린 timeout 인자를 모아 돌려준다."""
-    from custom_components.kma_weather.__init__ import _geocode_ko
+    from custom_components.kma_weather.geocoding import search_address
     from custom_components.kma_weather.config_flow import _validate_api_key
     from testkit.airkorea_pages import PageResponse, PageSession
     from testkit.factories import make_api
@@ -91,12 +91,12 @@ def timeout_of_request(call, argument):
         api = KMAWeatherAPI(session, "key")
         run(api._fetch_page_warnings_for_area("서울동북권"))
         return calls["kwargs"][0]["timeout"]
-    module = "custom_components.kma_weather.__init__" if call == "geocode" else "custom_components.kma_weather.config_flow"
+    module = "custom_components.kma_weather.geocoding" if call == "geocode" else "custom_components.kma_weather.config_flow"
     session, calls = scripted_session(["[]" if call == "geocode" else '{"response": {"header": {"resultCode": "00"}}}'])
     target = "async_get_clientsession" if call == "geocode" else "aiohttp_client.async_get_clientsession"
     with patch(f"{module}.{target}", return_value=session):
         if call == "geocode":
-            run(_geocode_ko(MagicMock(), "서울"))
+            run(search_address(MagicMock(), "서울"))
         else:
             run(_validate_api_key(MagicMock(), "key"))
     return calls["kwargs"][0]["timeout"]

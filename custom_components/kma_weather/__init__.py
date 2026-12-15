@@ -5,13 +5,12 @@ import zlib
 from datetime import datetime, timedelta, date, time as dt_time
 
 import voluptuous as vol
-import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from zoneinfo import ZoneInfo
 
+from . import geocoding
 from .const import DOMAIN, CONF_PREFIX, is_korean_coord_strict
 from .coordinator import KMAWeatherUpdateCoordinator
 
@@ -45,36 +44,6 @@ def _parse_time_str(time_str: str) -> dt_time:
             f"시각 형식이 올바르지 않습니다: '{time_str}'\n"
             "올바른 형식은 HH:MM 입니다.  예) 09:00  /  21:30"
         )
-
-
-async def _geocode_ko(
-    hass: HomeAssistant, address: str
-) -> tuple[float | None, float | None, str | None]:
-    """한국어 주소를 Nominatim으로 위경도로 변환한다."""
-    session = async_get_clientsession(hass)
-    try:
-        async with session.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={
-                "q": address,
-                "format": "json",
-                "limit": 1,
-                "countrycodes": "kr",
-                "addressdetails": "1",
-            },
-            headers={
-                "User-Agent": "HomeAssistant-KMA-Weather/geocode",
-                "Accept-Language": "ko",
-            },
-            timeout=aiohttp.ClientTimeout(total=10),
-        ) as resp:
-            results = await resp.json(content_type=None)
-            if results:
-                r = results[0]
-                return float(r["lat"]), float(r["lon"]), r.get("display_name")
-    except Exception as e:
-        _LOGGER.error("주소 지오코딩 실패 (%s): %s", address, e)
-    return None, None, None
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -122,16 +91,29 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+def _loaded_coordinators(hass: HomeAssistant) -> list[KMAWeatherUpdateCoordinator]:
+    """불러온 통합 항목의 coordinator 들, 설정 순서(config entry 순서)대로.
+
+    hass.data 의 순서는 재로드 등으로 바뀔 수 있어 쓰지 않는다. 설정 목록에 없는 항목은 뺀다.
+    """
+    loaded = hass.data.get(DOMAIN, {})
+    return [loaded[entry.entry_id] for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.entry_id in loaded]
+
+
+def _geocoding_api_key(hass: HomeAssistant) -> str | None:
+    """주소 검색 User-Agent 용 API 키: 설정 순서상 첫 항목의 키 (설치 ID 를 읽지 못할 때만 쓰인다)."""
+    coordinators = _loaded_coordinators(hass)
+    return coordinators[0].api.api_key if coordinators else None
+
+
 def _pick_astronomy_coordinator(hass: HomeAssistant) -> KMAWeatherUpdateCoordinator:
     """천문 계산에 쓸 coordinator 를 고른다.
 
-    통합 항목이 여러 개면 설정 순서(config entry 순서)대로 보면서 skyfield 가 준비된
-    첫 항목을 쓴다. hass.data 의 순서는 재로드 등으로 바뀔 수 있어 쓰지 않는다.
+    통합 항목이 여러 개면 설정 순서대로 보면서 skyfield 가 준비된 첫 항목을 쓴다.
     불러온 항목이 없거나 설정 목록에 없는 것뿐이면 "등록되지 않음"으로 안내한다.
     """
-    loaded = hass.data.get(DOMAIN, {})
-    candidates = [loaded[entry.entry_id] for entry in hass.config_entries.async_entries(DOMAIN)
-                  if entry.entry_id in loaded]
+    candidates = _loaded_coordinators(hass)
     if not candidates:
         raise HomeAssistantError(
             "KMA Weather 통합 구성요소가 등록되지 않았습니다.\n"
@@ -200,7 +182,7 @@ async def _handle_get_astronomical_info(call: ServiceCall) -> dict:
         target_time = now_kst.time().replace(second=0, microsecond=0)
 
     # ── 4. 주소 → 위경도 ──────────────────────────────────────────────────
-    lat, lon, display_name = await _geocode_ko(hass, raw_address)
+    lat, lon, display_name = await geocoding.search_address(hass, raw_address, api_key=_geocoding_api_key(hass))
 
     if lat is None:
         raise HomeAssistantError(
