@@ -155,7 +155,7 @@ def call_service_ok(hass, world):
     world["reason_before"] = world["coordinator"]._update_reason
 
     async def call():
-        with patch("custom_components.kma_weather._geocode_ko",
+        with patch("custom_components.kma_weather.geocoding.search_address",
                    new_callable=AsyncMock, return_value=(37.2, 127.0, "경기도 화성시")):
             return await hass.services.async_call(
                 DOMAIN, "get_astronomical_info",

@@ -4,7 +4,6 @@ import asyncio
 import math
 import re
 import json
-import hashlib
 import time
 import aiohttp
 from datetime import datetime, timedelta, date
@@ -13,6 +12,7 @@ from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
+from . import geocoding
 from .const import haversine as _haversine_fn, safe_float as _safe_float
 
 _LOGGER = logging.getLogger(__name__)
@@ -266,7 +266,7 @@ class KMAWeatherAPI:
         self._cached_station_code: str | None = None
         self._warn_page_fetch_failed_notified = False  # 페이지 실패 경고 중복 방지용
 
-        self._nominatim_user_agent = self._build_nominatim_user_agent()
+        self._nominatim_user_agent = geocoding.build_user_agent(hass, self.api_key)
 
         self._cache_forecast_map: dict = {}
         self._cache_mid_ta: dict = {}
@@ -283,21 +283,6 @@ class KMAWeatherAPI:
             "oak":   {"today": None, "tomorrow": None, "today_date": None, "tomorrow_date": None},
             "grass": {"today": None, "tomorrow": None, "today_date": None, "tomorrow_date": None},
         }
-
-    def _build_nominatim_user_agent(self):
-        base = "HomeAssistant-KMA-Weather"
-        if self.hass:
-            try:
-                uuid = getattr(self.hass, "installation_uuid", None)
-                if uuid:
-                    return f"{base}/{uuid.replace('-', '')[:12]}"
-            except Exception:
-                pass
-        try:
-            hashed = hashlib.sha1(self.api_key.encode()).hexdigest()[:12]
-            return f"{base}/{hashed}"
-        except Exception:
-            return base
 
     def _check_unsubscribed(self, service_key: str, result_code: str) -> bool:
         if result_code not in _UNSUBSCRIBED_CODES:
@@ -560,33 +545,9 @@ class KMAWeatherAPI:
         cached = self._address_cache
         if cached and cached[0] == key and (cached[2] or _monotonic() - cached[3] < _ADDRESS_RETRY_INTERVAL):
             return cached[1]
-        address, found = await self._lookup_address(lat, lon)
+        address, found = await geocoding.reverse_address(self._fetch, self._nominatim_user_agent, lat, lon)
         self._address_cache = (key, address, found, _monotonic())
         return address
-
-    async def _lookup_address(self, lat: float, lon: float) -> tuple[str, bool]:
-        """Nominatim 으로 주소를 조회한다. 반환: (주소 또는 좌표 문자열, 주소를 찾았는지)"""
-        try:
-            url = "https://nominatim.openstreetmap.org/reverse"
-            d = await self._fetch(
-                url,
-                params={"format": "json", "lat": lat, "lon": lon, "zoom": 16},
-                headers={"User-Agent": self._nominatim_user_agent, "Accept-Language": "ko"},
-                timeout=5,
-            )
-            if d and "_http_error" not in d:
-                a = d.get("address", {})
-                parts = [
-                    a.get("city", a.get("province", "")),
-                    a.get("borough", a.get("county", "")),
-                    a.get("suburb", a.get("village", "")),
-                ]
-                address = " ".join([p for p in parts if p]).strip()
-                if address:
-                    return address, True
-        except Exception as e:
-            _LOGGER.debug("주소 역지오코딩 실패 (좌표로 대체): %s", self._mask_key(e))
-        return f"{lat:.4f}, {lon:.4f}", False
 
     async def _get_air_quality(self, lat: float, lon: float) -> dict:
         """

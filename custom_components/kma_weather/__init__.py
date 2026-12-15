@@ -5,13 +5,12 @@ import zlib
 from datetime import datetime, timedelta, date, time as dt_time
 
 import voluptuous as vol
-import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from zoneinfo import ZoneInfo
 
+from . import geocoding
 from .const import DOMAIN, CONF_PREFIX, is_korean_coord_strict
 from .coordinator import KMAWeatherUpdateCoordinator
 
@@ -45,36 +44,6 @@ def _parse_time_str(time_str: str) -> dt_time:
             f"시각 형식이 올바르지 않습니다: '{time_str}'\n"
             "올바른 형식은 HH:MM 입니다.  예) 09:00  /  21:30"
         )
-
-
-async def _geocode_ko(
-    hass: HomeAssistant, address: str
-) -> tuple[float | None, float | None, str | None]:
-    """한국어 주소를 Nominatim으로 위경도로 변환한다."""
-    session = async_get_clientsession(hass)
-    try:
-        async with session.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={
-                "q": address,
-                "format": "json",
-                "limit": 1,
-                "countrycodes": "kr",
-                "addressdetails": "1",
-            },
-            headers={
-                "User-Agent": "HomeAssistant-KMA-Weather/geocode",
-                "Accept-Language": "ko",
-            },
-            timeout=aiohttp.ClientTimeout(total=10),
-        ) as resp:
-            results = await resp.json(content_type=None)
-            if results:
-                r = results[0]
-                return float(r["lat"]), float(r["lon"]), r.get("display_name")
-    except Exception as e:
-        _LOGGER.error("주소 지오코딩 실패 (%s): %s", address, e)
-    return None, None, None
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -200,7 +169,7 @@ async def _handle_get_astronomical_info(call: ServiceCall) -> dict:
         target_time = now_kst.time().replace(second=0, microsecond=0)
 
     # ── 4. 주소 → 위경도 ──────────────────────────────────────────────────
-    lat, lon, display_name = await _geocode_ko(hass, raw_address)
+    lat, lon, display_name = await geocoding.search_address(hass, raw_address)
 
     if lat is None:
         raise HomeAssistantError(
