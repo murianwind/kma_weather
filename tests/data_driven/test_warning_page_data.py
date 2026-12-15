@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from custom_components.kma_weather import area_codes as area_codes_module
 from testkit.aio import run
 from testkit.factories import make_api
 from testkit.tables import read_csv, table_params
@@ -122,3 +123,28 @@ def test_warn_area_code_matches_page_region(row):
 
     assert area_name, f"{row['코드']} 의 지역 이름이 없습니다"
     assert _area_in_region_cell(area_name, row["지역칸"], ancestors) is (row["기대"] == "O")
+
+
+def test_every_warn_area_code_matches_its_province_notation():
+    """
+    [Given] 좌표 → 특보구역코드 표의 모든 코드와 기상청 최상위 시·도 이름 목록(warn_area_provinces.csv)
+    [When]  코드의 이름·상위 지역에서 시·도를 찾아 "시·도(구역 이름)" 지역 칸을 _area_in_region_cell 로 비교
+    [Then]  모든 코드가 시·도 하나에 속하고 포함으로 판정된다
+            (괄호 앞 시·도를 상위 지역과 대조하므로, 시·도 이름이 빠지거나 다르게 적힌 코드가 없어야 함)
+    """
+    from custom_components.kma_weather.api_kma import _area_in_region_cell
+
+    area_codes_module.load_area_data()
+    codes = sorted({row[2] for row in area_codes_module.WARN_AREA})
+    assert codes, "warn_area.json 을 읽지 못했습니다"
+    provinces = {row["시도"] for row in read_csv("warn_area_provinces.csv")}
+
+    api = make_api()
+    missed = []
+    for code in codes:
+        area_name = run(api._get_warn_area_display_name(code))
+        ancestors = run(api._get_warn_area_ancestors(code))
+        found = provinces.intersection([area_name, *ancestors])
+        if len(found) != 1 or not _area_in_region_cell(area_name, f"{found.pop()}({area_name})", ancestors):
+            missed.append((code, area_name, ancestors))
+    assert missed == []
