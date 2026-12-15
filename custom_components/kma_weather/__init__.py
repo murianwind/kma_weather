@@ -127,16 +127,18 @@ def _pick_astronomy_coordinator(hass: HomeAssistant) -> KMAWeatherUpdateCoordina
 
     통합 항목이 여러 개면 설정 순서(config entry 순서)대로 보면서 skyfield 가 준비된
     첫 항목을 쓴다. hass.data 의 순서는 재로드 등으로 바뀔 수 있어 쓰지 않는다.
+    불러온 항목이 없거나 설정 목록에 없는 것뿐이면 "등록되지 않음"으로 안내한다.
     """
     loaded = hass.data.get(DOMAIN, {})
-    if not loaded:
+    candidates = [loaded[entry.entry_id] for entry in hass.config_entries.async_entries(DOMAIN)
+                  if entry.entry_id in loaded]
+    if not candidates:
         raise HomeAssistantError(
             "KMA Weather 통합 구성요소가 등록되지 않았습니다.\n"
             "설정 > 기기 및 서비스에서 KMA Weather를 먼저 추가해주세요."
         )
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        coordinator = loaded.get(entry.entry_id)
-        if coordinator is not None and coordinator._sf_eph is not None and coordinator._sf_ts is not None:
+    for coordinator in candidates:
+        if coordinator.astronomy_ready:
             return coordinator
     raise HomeAssistantError(
         "천문 계산 라이브러리(skyfield)가 아직 준비되지 않았습니다.\n"

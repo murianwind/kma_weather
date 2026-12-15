@@ -91,19 +91,20 @@ def build_call(hass, row):
 def fake_coordinator(ready: bool):
     """천문 라이브러리 준비 여부와 계산 결과만 정한 coordinator 대역."""
     coordinator = MagicMock()
-    coordinator._sf_eph = MagicMock() if ready else None
-    coordinator._sf_ts = MagicMock()
+    coordinator.astronomy_ready = ready
     coordinator.calc_astronomical_for_date = AsyncMock(return_value={"error": "Unknown Calc Error"})
     return coordinator
 
 
 def load_entries(hass, setup_order: list[str], loaded_order: list[str], ready: dict[str, bool]) -> dict:
-    """설정 순서대로 config entry 를 등록하고, 불러온 순서대로 hass.data 에 coordinator 를 넣는다."""
-    entries = {name: MockConfigEntry(domain=DOMAIN, title=name, entry_id=f"entry_{name}") for name in setup_order}
+    """설정 순서대로 config entry 를 등록하고, 불러온 순서대로 hass.data 에 coordinator 를 넣는다.
+
+    loaded_order 에만 있는 이름은 설정 목록에 없이 불러온 항목(준비됨)이 된다.
+    """
     for name in setup_order:
-        entries[name].add_to_hass(hass)
-    coordinators = {name: fake_coordinator(ready[name]) for name in setup_order}
-    hass.data[DOMAIN] = {entries[name].entry_id: coordinators[name] for name in loaded_order}
+        MockConfigEntry(domain=DOMAIN, title=name, entry_id=f"entry_{name}").add_to_hass(hass)
+    coordinators = {name: fake_coordinator(ready.get(name, True)) for name in loaded_order}
+    hass.data[DOMAIN] = {f"entry_{name}": coordinators[name] for name in loaded_order}
     return coordinators
 
 
@@ -141,7 +142,7 @@ async def test_astro_service_picks_ready_entry_in_setup_order(row, hass):
     """
     pairs = [item.split(":") for item in row["항목"].split(";")]
     setup_order = [name for name, _ in pairs]
-    loaded_order = setup_order if row["불러온순서"] == "(같음)" else row["불러온순서"].split(";")
+    loaded_order = {"(같음)": setup_order, "(없음)": []}.get(row["불러온순서"]) or row["불러온순서"].split(";")
     coordinators = load_entries(hass, setup_order, loaded_order, {name: flag == "O" for name, flag in pairs})
     for coordinator in coordinators.values():
         coordinator.calc_astronomical_for_date = AsyncMock(return_value={"sunrise": "06:00"})

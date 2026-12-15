@@ -3,6 +3,7 @@
   moon_phase_name.csv      달 위상각 → 8단계 이름 (45° 경계)
   sun_time_prefix.csv      지금 이후 천문 시각의 "오늘/내일" 접두어
   observation_condition.csv 날씨·주야간·달·풍속 → 관측 조건 등급과 판단사유
+  astronomy_ready.csv      시간 척도·천체력 읽힘 여부 → 천문 계산 준비 여부
 태양·달 위치는 skyfield 와 de440s.bsp 로 실제 계산한다 (없으면 해당 테스트는 건너뜀).
 """
 from datetime import datetime
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.kma_weather.astronomy import AstronomyMixin
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
 from testkit.astro import SF_EPH, SF_TS, needs_skyfield
 from testkit.tables import read_csv, table_params
@@ -99,3 +101,19 @@ def test_observation_condition(row):
     assert attrs["풍속"] == ("-" if wind is None else f"{wind} m/s")
     assert attrs["달_위상"] == "보름달"
     assert set(attrs) == {"풍속", "달_조명율", "달_고도", "은하수_고도", "날씨", "주야간", "달_위상", "판단사유"}
+
+
+# ── 천문 계산 준비 여부 ──────────────────────────────────────────────────────
+@pytest.mark.parametrize("row", table_params(read_csv("astronomy_ready.csv"), lambda r: r["분류"]))
+def test_astronomy_ready(row):
+    """
+    [Given] 시간 척도(_sf_ts)와 천체력(_sf_eph)이 표처럼 읽혔거나 아직 없음
+    [When]  astronomy_ready 를 읽는다
+    [Then]  둘 다 있을 때만 준비됨
+    """
+    astro = AstronomyMixin()
+    astro._sf_ts = object() if row["시간척도"] == "있음" else None
+    astro._sf_eph = object() if row["천체력"] == "있음" else None
+
+    assert astro.astronomy_ready is (row["기대"] == "O")
+
