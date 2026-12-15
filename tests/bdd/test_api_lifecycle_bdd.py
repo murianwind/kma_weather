@@ -1,4 +1,5 @@
 """BDD: API 중지·재개에 따른 업데이트 동작 — features/api_lifecycle.feature"""
+import copy
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -51,18 +52,21 @@ PREV_AIR, PREV_POLLEN, PREV_UV = {"pm10Value": 30}, {"worst": "낮음"}, {"uv_va
 PREV_CACHES = {
     "대기질·꽃가루·자외선 있음": {"weather": {"TMP": 20}, "air": PREV_AIR, "pollen": PREV_POLLEN, "uv": PREV_UV},
     "대기질만 있음": {"weather": {"TMP": 20}, "air": PREV_AIR},
+    "꽃가루만 있음": {"weather": {"TMP": 20}, "pollen": PREV_POLLEN},
     "없음": None,
 }
 EXPECTED_RESULTS = {
     "weather 빈 값, air·pollen·uv 직전 값": {"weather": {}, "air": PREV_AIR, "pollen": PREV_POLLEN, "uv": PREV_UV},
     "weather 빈 값, air 직전 값, pollen·uv 없음": {"weather": {}, "air": PREV_AIR, "pollen": None, "uv": None},
+    "weather 빈 값, air 빈 값, pollen 직전 값, uv 없음": {"weather": {}, "air": {}, "pollen": PREV_POLLEN, "uv": None},
     "weather 빈 값, air 빈 값, pollen·uv 없음": {"weather": {}, "air": {}, "pollen": None, "uv": None},
 }
 
 
 @given(parsers.parse('이전 캐시는 "{cache}"이다'))
 def previous_cache(world, cache):
-    world.coord._cached_data = PREV_CACHES[cache]
+    # 코드가 캐시 사전을 고쳐도 기대값이 따라 바뀌지 않도록 사본을 넣는다.
+    world.coord._cached_data = copy.deepcopy(PREV_CACHES[cache])
     world.coord._mid_store.async_save = AsyncMock()
 
 
@@ -126,9 +130,9 @@ def result_matches(world, expected):
     assert world.result == EXPECTED_RESULTS[expected]
 
 
-@then("저장된 캐시도 센서 데이터와 같다")
-def cache_matches_result(world):
-    assert world.coord._cached_data == world.result
+@then(parsers.parse('저장된 캐시도 "{expected}"이다'))
+def cache_matches_expected(world, expected):
+    assert world.coord._cached_data == EXPECTED_RESULTS[expected]
 
 
 @then(parsers.parse('중지된 API 로 "{name}"가 기록된다'))
