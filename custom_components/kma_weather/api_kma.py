@@ -118,12 +118,16 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
         # (예: "제주시" → "제주시북부").
         return bool(item) and (_is_area_or_descendant_of(item) or area_name.startswith(item))
 
+    def _in_city(city: str) -> bool:
+        # 괄호 앞 시/도가 우리 구역이거나 그 상위인지. 괄호 안 지역은 이 시/도 안에서만 의미가 있으므로
+        # "경상남도(고성)"이 강원 고성평지를, "경기도(광주)"가 전남광주통합시 광주서부를 잡지 않게 한다.
+        return _is_area_or_descendant_of(city) or area_name.startswith(city)
+
     for segment in _split_top_level(region_cell, ","):
         idx = segment.find("(")
         if idx == -1:
             # 괄호 없이 시/도 이름만 있으면 그 시/도 전역이 해당됨
-            city = segment.strip()
-            if _is_area_or_descendant_of(city) or area_name.startswith(city):
+            if _in_city(segment.strip()):
                 return True
             continue
 
@@ -138,11 +142,11 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
         if has_exclude:
             # "시/도(A, B 제외)" → A, B를 제외한 시/도 전역이 해당됨
             excluded_hit = any(_item_matches(c) for c in cleaned)
-            if (_is_area_or_descendant_of(city) or area_name.startswith(city)) and not excluded_hit:
+            if _in_city(city) and not excluded_hit:
                 return True
         else:
-            # "시/도(A, B)" → A, B에 해당하는 지역만 포함됨
-            if any(_item_matches(c) for c in cleaned):
+            # "시/도(A, B)" → 그 시/도 안의 A, B에 해당하는 지역만 포함됨
+            if (not city or _in_city(city)) and any(_item_matches(c) for c in cleaned):
                 return True
     return False
 
