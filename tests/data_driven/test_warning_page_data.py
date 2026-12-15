@@ -2,6 +2,7 @@
 
   warning_page_merge.csv  API 판단 + 기상청 특보 발효현황 페이지 → 최종 표시 (병합 규칙)
   warn_area_names.csv     특보구역코드 → 지역 이름
+  warn_area_page_match.csv 특보구역코드 + 요약 지역 칸 → 우리 구역 포함 여부 (지역 이름·상위 지역 표 포함)
 (페이지 조회 실패 시 알림은 features/warning_page_failure.feature)
 """
 from unittest.mock import AsyncMock, MagicMock
@@ -91,3 +92,20 @@ def test_warn_area_display_name(row):
     [Then]  지역 이름, 모르면 None (예외 없음)
     """
     assert run(make_api()._get_warn_area_display_name(token(row["코드"]))) == token(row["기대"])
+
+
+@pytest.mark.parametrize("row", table_params(read_csv("warn_area_page_match.csv"), lambda r: r["분류"]))
+def test_warn_area_code_matches_page_region(row):
+    """
+    [Given] 특보구역코드와 특보 발효현황 요약의 지역 칸
+    [When]  코드의 지역 이름·상위 지역을 구해 _area_in_region_cell 로 비교
+    [Then]  우리 구역(또는 상위 지역)이 표기돼 있을 때만 포함으로 본다
+    """
+    from custom_components.kma_weather.api_kma import _area_in_region_cell
+
+    api = make_api()
+    area_name = run(api._get_warn_area_display_name(row["코드"]))
+    ancestors = run(api._get_warn_area_ancestors(row["코드"]))
+
+    assert area_name, f"{row['코드']} 의 지역 이름이 없습니다"
+    assert _area_in_region_cell(area_name, row["지역칸"], ancestors) is (row["기대"] == "O")
