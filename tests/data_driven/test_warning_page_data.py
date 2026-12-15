@@ -94,6 +94,19 @@ def test_warn_area_display_name(row):
     assert run(make_api()._get_warn_area_display_name(token(row["코드"]))) == token(row["기대"])
 
 
+@pytest.mark.parametrize("row", table_params(read_csv("warn_region_match.csv"), lambda r: r["분류"]))
+def test_area_in_region_cell(row):
+    """
+    [Given] 우리 특보구역 이름과 상위 지역, 특보 발효현황 요약의 지역 칸
+    [When]  _area_in_region_cell
+    [Then]  같은 이름·상위 지역·이름 앞부분일 때만 포함으로 보고, 다른 지역 이름 속의 부분 문자열은 무시한다
+    """
+    from custom_components.kma_weather.api_kma import _area_in_region_cell
+
+    ancestors = [a for a in row["상위"].split(";") if a]
+    assert _area_in_region_cell(row["구역"], row["지역칸"], ancestors) is (row["기대"] == "O")
+
+
 @pytest.mark.parametrize("row", table_params(read_csv("warn_area_page_match.csv"), lambda r: r["분류"]))
 def test_warn_area_code_matches_page_region(row):
     """
