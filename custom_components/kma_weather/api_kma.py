@@ -118,12 +118,19 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
         # (예: "제주시" → "제주시북부").
         return bool(item) and (_is_area_or_descendant_of(item) or area_name.startswith(item))
 
+    def _in_city(city: str) -> bool:
+        # 괄호 앞 시/도가 우리 구역이거나 그 상위인지. 괄호 안 지역은 이 시/도 안에서만 의미가 있으므로
+        # "경상남도(고성)"이 강원 고성평지를, "경기도(광주)"가 전남광주통합시 광주서부를 잡지 않게 한다.
+        # 시/도 이름 없이 괄호만 있으면("(A 제외)") 대조할 시/도가 없으므로 괄호 안만 보고 판단한다.
+        if not city:
+            return True
+        return _is_area_or_descendant_of(city) or area_name.startswith(city)
+
     for segment in _split_top_level(region_cell, ","):
         idx = segment.find("(")
         if idx == -1:
             # 괄호 없이 시/도 이름만 있으면 그 시/도 전역이 해당됨
-            city = segment.strip()
-            if _is_area_or_descendant_of(city) or area_name.startswith(city):
+            if _in_city(segment.strip()):
                 return True
             continue
 
@@ -138,11 +145,11 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
         if has_exclude:
             # "시/도(A, B 제외)" → A, B를 제외한 시/도 전역이 해당됨
             excluded_hit = any(_item_matches(c) for c in cleaned)
-            if (_is_area_or_descendant_of(city) or area_name.startswith(city)) and not excluded_hit:
+            if _in_city(city) and not excluded_hit:
                 return True
         else:
-            # "시/도(A, B)" → A, B에 해당하는 지역만 포함됨
-            if any(_item_matches(c) for c in cleaned):
+            # "시/도(A, B)" → 그 시/도 안의 A, B에 해당하는 지역만 포함됨
+            if _in_city(city) and any(_item_matches(c) for c in cleaned):
                 return True
     return False
 
@@ -150,7 +157,7 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
 
 # ── 특보구역코드(L코드) → 표시명(예: "제주시북부") 매핑 ─────────────────────
 # weather.go.kr 실시간 페이지의 "해당지역" 칸과 대조하기 위해 사용.
-# 기상청_기상특보구역정보_20260601.csv 기준.
+# 기상청_기상특보구역정보_20260601.csv 기준, 2026-11-25 전남광주통합시 개편(특보구역코드 안내 261125) 반영.
 _WARN_AREA_NAMES: dict[str, str] = {}
 
 
@@ -165,7 +172,7 @@ def _load_warn_area_names() -> None:
 # "청주동부"의 상위는 ["청주", "충청북도"]처럼, 가까운 부모부터 최상위(시/도)
 # 순으로 담긴다. weather.go.kr 요약이 "충청북도"처럼 광역 단위를 괄호 없이
 # 통째로 쓸 때, 그 안에 속한 하위지역인지 판별하는 데 쓴다.
-# 기상청 특보구역코드 안내(260601 기준, REG_UP 계층) 기반으로 생성.
+# 기상청 특보구역코드 안내(260601 기준, REG_UP 계층) 기반으로 생성, 2026-11-25 전남광주통합시 개편(261125) 반영.
 _WARN_AREA_ANCESTORS: dict[str, list[str]] = {}
 
 

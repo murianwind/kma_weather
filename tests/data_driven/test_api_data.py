@@ -9,6 +9,8 @@
   api_sensor_availability.yaml  센서 상태·사용 가능 여부
   fetch_gating.csv              승인·대기 중인 API 만 조회하는 규칙
 """
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -117,6 +119,24 @@ def test_area_tables_are_loaded():
     assert {"11G00601", "11E00102"} <= area_codes_module.EXCLUDE_FROM_NEAREST
     first = area_codes_module.WARN_AREA[0]
     assert len(area_codes_module.WARN_AREA) > 500 and isinstance(first[0], float) and first[2].startswith("L")
+
+
+def test_every_warn_area_code_has_name_and_ancestors():
+    """
+    [Given] 좌표 → 특보구역코드 표(warn_area.json)의 모든 코드
+    [When]  지역 이름 표(warn_area_names.json)와 상위 지역 표(warn_area_ancestors.json)에서 찾음
+    [Then]  모든 코드가 두 표에 있고, 2026-11-25 에 폐지된 전라남도(L105)·광주(L113) 코드는 쓰지 않는다
+            (기상청 특보구역코드 안내 261125: 전남·광주 → 전남광주통합시 L118xxxx)
+    """
+    folder = Path(area_codes_module.__file__).parent
+    names = json.loads((folder / "warn_area_names.json").read_text(encoding="utf-8"))
+    ancestors = json.loads((folder / "warn_area_ancestors.json").read_text(encoding="utf-8"))
+    codes = {row[2] for row in area_codes_module.WARN_AREA}
+
+    assert sorted(codes - names.keys()) == []
+    assert sorted(codes - ancestors.keys()) == []
+    retired = sorted(c for c in codes | names.keys() | ancestors.keys() if c.startswith(("L105", "L113")))
+    assert retired == []
 
 
 # ── 센서 등록 / 상태 / 사용 가능 여부 ────────────────────────────────────────
