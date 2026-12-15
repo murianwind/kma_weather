@@ -62,6 +62,18 @@ def this_outcome(world, outcome):
         assert outcome == "성공한다"
 
 
+@given("저장소에 쓸 때마다 오류가 난다")
+def stores_fail(world):
+    for name in ("_approved_store", "_station_store", "_mid_store", "_api_call_store"):
+        store = MagicMock()
+        store.async_save = AsyncMock(side_effect=OSError("disk full"))
+        setattr(world.coord, name, store)
+    # 측정소·중기예보는 받아 둔 값이 있을 때만 쓰므로, 저장 시도가 일어나도록 값을 채운다.
+    world.coord.api._cached_station = "중구"
+    world.coord.api._cache_mid_tm_fc_dt = at("06:00", world.coord)
+    world.coord._mid_saved_tm_fc = None
+
+
 @given("갱신이 성공해 기온 25를 받아 두었다")
 def succeeded_once(world):
     world.coord._now = MagicMock(return_value=at("09:00", world.coord))
@@ -102,6 +114,12 @@ def failure_time(world, failed_at):
 @then(parsers.parse("결과의 기온은 {temp:d}이다"))
 def result_temperature(world, temp):
     assert world.result["weather"]["TMP"] == temp
+
+
+@then("저장소마다 쓰기를 시도했다")
+def every_store_tried(world):
+    for name in ("_approved_store", "_station_store", "_mid_store", "_api_call_store"):
+        assert getattr(world.coord, name).async_save.await_count >= 1, name
 
 
 @then("결과의 업데이트 시간은 마지막 성공 때 그대로다")

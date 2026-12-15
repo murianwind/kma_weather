@@ -479,6 +479,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     shared["api_중지"] = which
                     empty = {"weather": {}, "air": self._cached_data.get("air", {}) if self._cached_data else {}, "pollen": self._cached_data.get("pollen") if self._cached_data else None, "uv": self._cached_data.get("uv") if self._cached_data else None}
                     self._cached_data = empty
+                    self.update_failed = False   # 응답은 정상으로 왔다 (중지 상태는 API_중지_감지 속성으로 알린다)
                     self.async_update_listeners()
                     return empty
 
@@ -542,11 +543,12 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
                 self._cached_data = new_data
                 self._last_update_ok_at = self._now()
-                self.update_failed = False
+                # 저장 함수들은 쓰기 실패를 로그만 남기고 넘기므로, 저장 실패는 갱신 실패로 보지 않는다.
                 await self._save_approved_apis()
                 await self._save_api_calls()
                 await self._save_station_cache()
                 await self._save_mid_cache()
+                self.update_failed = False
                 return new_data
 
             except Exception as exc:
