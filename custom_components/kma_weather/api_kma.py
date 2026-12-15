@@ -111,6 +111,13 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
     def _is_area_or_descendant_of(name: str) -> bool:
         return area_name == name or name in ancestors
 
+    def _item_matches(item: str) -> bool:
+        # 괄호 안 지역 하나가 우리 구역(또는 그 상위)을 가리키는지.
+        # 부분 문자열 검사("양산" in "양양산지")는 다른 지역을 잘못 잡으므로 쓰지 않고,
+        # 정확히 같거나 상위 지역이거나 우리 구역 이름이 그 지역명으로 시작할 때만 맞다고 본다
+        # (예: "제주시" → "제주시북부").
+        return bool(item) and (_is_area_or_descendant_of(item) or area_name.startswith(item))
+
     for segment in _split_top_level(region_cell, ","):
         idx = segment.find("(")
         if idx == -1:
@@ -130,18 +137,12 @@ def _area_in_region_cell(area_name: str, region_cell: str, ancestors: list[str] 
 
         if has_exclude:
             # "시/도(A, B 제외)" → A, B를 제외한 시/도 전역이 해당됨
-            excluded_hit = any(
-                c and (_is_area_or_descendant_of(c) or c in area_name or area_name in c)
-                for c in cleaned
-            )
+            excluded_hit = any(_item_matches(c) for c in cleaned)
             if (_is_area_or_descendant_of(city) or area_name.startswith(city)) and not excluded_hit:
                 return True
         else:
             # "시/도(A, B)" → A, B에 해당하는 지역만 포함됨
-            if any(
-                c and (_is_area_or_descendant_of(c) or c in area_name or area_name in c)
-                for c in cleaned
-            ):
+            if any(_item_matches(c) for c in cleaned):
                 return True
     return False
 
