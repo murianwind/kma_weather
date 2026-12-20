@@ -1,0 +1,4 @@
+# Home Assistant 이름은 정식(공개) 모듈에서만 가져온다. 다른 모듈을 거친 import 는 그 모듈 내부 사정에 기대므로 HA 버전이 바뀌면 깨질 수 있다.
+# 기법: 동등분할 — 이름마다 정식 모듈 하나. 통합의 모든 .py 파일에서 이 이름을 가져오는 import 를 찾아 모듈을 비교한다.
+id,이름,정식_모듈
+IS01,HomeAssistantError,homeassistant.exceptions

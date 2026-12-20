@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, date, time as dt_time
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, HomeAssistantError
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from zoneinfo import ZoneInfo
 
