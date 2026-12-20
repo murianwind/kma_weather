@@ -11,7 +11,8 @@ import homeassistant.helpers.config_validation as cv
 from urllib.parse import unquote
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY,
-    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, entry_unique_id, is_mobile_entity
+    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, entry_unique_id, is_mobile_entity,
+    location_entity as entry_location_entity,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -166,10 +167,7 @@ class KMAWeatherOptionsFlowHandler(config_entries.OptionsFlow):
             return self.async_create_entry(title="", data=user_input)
 
         # ── location_entity 판단: 모바일 기기(device_tracker/person)만 pause_zones 노출 ──
-        location_entity = (
-            self._config_entry.options.get(CONF_LOCATION_ENTITY)
-            or self._config_entry.data.get(CONF_LOCATION_ENTITY, "")
-        )
+        location_entity = entry_location_entity(self._config_entry)
         show_pause_zones = is_mobile_entity(location_entity)
 
         # ── HA에 등록된 zone 엔티티 목록 수집 ─────────────────────────────────

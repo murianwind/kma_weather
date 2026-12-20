@@ -87,6 +87,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data[DOMAIN][entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # 옵션(위치 엔티티·pause_zones·적용일·만료일)을 저장하면 다시 읽어 바로 반영한다
+    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
     if not hass.services.has_service(DOMAIN, SERVICE_GET_ASTRONOMICAL_INFO):
         hass.services.async_register(
@@ -98,6 +100,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     return True
+
+
+async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """옵션이 바뀌면 통합 항목을 다시 읽는다."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

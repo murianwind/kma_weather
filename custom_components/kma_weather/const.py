@@ -14,6 +14,11 @@ CONF_EXPIRE_DATE = "expire_date"
 MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
 
 
+def location_entity(entry) -> str:
+    """통합 항목이 쓰는 위치 엔티티: 옵션에 값이 있으면 그것, 없으면 처음 설정한 값 (둘 다 없으면 "")."""
+    return entry.options.get(CONF_LOCATION_ENTITY) or entry.data.get(CONF_LOCATION_ENTITY) or ""
+
+
 def entry_unique_id(api_key: str, prefix: str) -> str:
     """통합 항목 고유 ID: API 키의 SHA-256 해시와 접두사.
 

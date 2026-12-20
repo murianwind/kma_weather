@@ -17,7 +17,7 @@ from .area_codes import AreaCodeMixin, ensure_area_data_loaded
 from .astronomy import AstronomyMixin
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY, CONF_PREFIX,
-    haversine, is_korean_coord_loose, is_mobile_entity, safe_float as _safe_float,
+    haversine, is_korean_coord_loose, is_mobile_entity, location_entity, safe_float as _safe_float,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,6 +68,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self._sun_times: dict = {}
         self._init_skyfield(hass)
 
+        # 저장소 키는 처음 설정한 위치 엔티티로 정한다. 옵션으로 위치를 바꿔도 승인 API·캐시 저장본을 그대로 이어 쓴다.
         target_entity = entry.data.get(CONF_LOCATION_ENTITY, "default_location")
         safe_key = target_entity.replace(".", "_") if target_entity else entry.entry_id
         self._store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_daily_temp")
@@ -98,7 +99,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
     def _pause_zones_apply(self) -> bool:
         """pause_zones는 모바일 기기(device_tracker/person)에만 적용된다."""
         return bool(
-            is_mobile_entity(self.entry.data.get(CONF_LOCATION_ENTITY, ""))
+            is_mobile_entity(location_entity(self.entry))
             and self.entry.options.get("pause_zones", [])
         )
 
@@ -110,7 +111,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         if self._pause_zones_apply():
             self._in_pause_zone_state = self._in_pause_zone(*self._resolve_location())
             self._unsub_location = async_track_state_change_event(
-                self.hass, [self.entry.data[CONF_LOCATION_ENTITY]], self._handle_location_change
+                self.hass, [location_entity(self.entry)], self._handle_location_change
             )
 
     def _scheduled_delay(self) -> int:
@@ -562,7 +563,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
     # ── 위치 결정 ───────────────────────────────────────────────────────────
     def _resolve_location(self) -> tuple:
-        entity_id = self.entry.data.get(CONF_LOCATION_ENTITY, "")
+        entity_id = location_entity(self.entry)
         state = self.hass.states.get(entity_id) if entity_id else None
         if state:
             lat_attr = state.attributes.get("latitude")
