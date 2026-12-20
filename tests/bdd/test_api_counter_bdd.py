@@ -37,6 +37,11 @@ def counted_yesterday_with_reason(world, short, warn, reason):
     shared["기상특보"], shared["last_reason"] = warn, reason
 
 
+@given(parsers.parse('호출 수 사전에 이전 버전의 중지 표시 "{name}"가 남아 있다'))
+def legacy_stop_marker(world, name):
+    world.coord._shared_counts["api_중지"] = name
+
+
 @given("다른 기기의 코디네이터가 알림을 받다가 오류를 낸다")
 def other_coordinator_fails(world):
     world.coord = make_coordinator()
