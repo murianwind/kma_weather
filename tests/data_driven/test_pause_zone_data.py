@@ -4,6 +4,7 @@
   동등분할   : pause_zone_polling.csv     (정기 업데이트에서 API 를 호출하는가)
               pause_zone_visibility.csv  (옵션 화면 노출)
               pause_zone_options.csv     (옵션 저장 결과)
+              mobile_entity.csv          (모바일 기기 판단 — pause_zones 를 쓸 수 있는 위치 엔티티)
 """
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -11,7 +12,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kma_weather import coordinator as coordinator_module
-from custom_components.kma_weather.const import DOMAIN
+from custom_components.kma_weather.const import DOMAIN, is_mobile_entity
 from testkit.aio import run
 from testkit.factories import make_coordinator, meters_north, zone_state
 from testkit.tables import read_csv, table_params
@@ -157,3 +158,14 @@ async def test_saving_pause_zones_option_preserves_other_options(hass, row):
     assert saved["data"]["pause_zones"] == zone_list(row["기대_저장값"])
     assert saved["data"]["expire_date"] == "2026-12-31"
     assert saved["data"]["apply_date"] == "2025-01-01"
+
+
+@pytest.mark.parametrize("row", table_params(read_csv("mobile_entity.csv"), lambda r: r["분류"]))
+def test_is_mobile_entity(row):
+    """
+    [Given] 위치 엔티티 (빈 값·없음 포함)
+    [When]  모바일 기기인지 판단한다
+    [Then]  device_tracker·person 도메인만 모바일이다
+    """
+    entity = {"(빈칸)": "", "(없음)": None}.get(row["위치_엔티티"], row["위치_엔티티"])
+    assert is_mobile_entity(entity) is yes(row["기대"])

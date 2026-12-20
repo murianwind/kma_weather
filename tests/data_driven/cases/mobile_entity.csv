@@ -1,0 +1,11 @@
+# 위치 엔티티가 모바일 기기(device_tracker/person)인가 (const.is_mobile_entity)
+# 기법: 동등분할 — 모바일 도메인 / 고정 위치(zone) / 다른 도메인 / 빈 값 / 없음, 도메인만 비슷한 값
+# 위치_엔티티: (빈칸) = 빈 문자열, (없음) = None
+id,분류,위치_엔티티,기대
+ME01,device_tracker 는 모바일,device_tracker.phone,예
+ME02,person 은 모바일,person.minsu,예
+ME03,zone 은 아님,zone.home,아니오
+ME04,다른 도메인은 아님,sensor.gps,아니오
+ME05,도메인 이름이 앞부분만 같아도 아님,device_tracker_old.phone,아니오
+ME06,빈 문자열은 아님,(빈칸),아니오
+ME07,없으면 아님,(없음),아니오
