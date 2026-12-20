@@ -72,7 +72,7 @@ def world(monkeypatch):
 
 
 def search(world, address):
-    world.result = run(geocoding.search_address(world.hass, address, api_key=world.get("api_key")))
+    world.result = run(geocoding.search_address(world.hass, address))
 
 
 # ── 조건 (Given) ─────────────────────────────────────────────────────────────
@@ -88,7 +88,7 @@ def answers_error(world, address):
 
 @given(parsers.parse('통합 항목의 API 키는 "{api_key}" 이다'))
 def entry_api_key(world, api_key):
-    world.api_key = world.api.api_key = api_key
+    world.api.api_key = api_key
 
 
 @given(parsers.parse("Home Assistant 설치 ID 를 처음 읽는 데 {seconds:d}초가 걸린다"))
