@@ -11,13 +11,10 @@ import homeassistant.helpers.config_validation as cv
 from urllib.parse import unquote
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY,
-    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE
+    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, is_mobile_entity
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-# pause_zones 옵션을 노출할 location_entity 도메인
-_MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
 
 # 공공데이터포털 API 에러 코드 → 사용자 메시지
 _API_ERROR_MESSAGES = {
@@ -29,14 +26,6 @@ _API_ERROR_MESSAGES = {
     "31": "만료된 API 키입니다. 공공데이터포털에서 키를 갱신해주세요.",
     "32": "트래픽이 초과되었습니다. 잠시 후 다시 시도해주세요.",
 }
-
-
-def _is_mobile_entity(entity_id: str | None) -> bool:
-    """location_entity가 device_tracker 또는 person 도메인인지 확인한다."""
-    if not entity_id:
-        return False
-    domain = entity_id.split(".")[0]
-    return domain in _MOBILE_ENTITY_DOMAINS
 
 
 async def _validate_api_key(hass, api_key: str) -> str | None:
@@ -177,7 +166,7 @@ class KMAWeatherOptionsFlowHandler(config_entries.OptionsFlow):
             self._config_entry.options.get(CONF_LOCATION_ENTITY)
             or self._config_entry.data.get(CONF_LOCATION_ENTITY, "")
         )
-        show_pause_zones = _is_mobile_entity(location_entity)
+        show_pause_zones = is_mobile_entity(location_entity)
 
         # ── HA에 등록된 zone 엔티티 목록 수집 ─────────────────────────────────
         zone_options = []

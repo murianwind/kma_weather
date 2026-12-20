@@ -9,6 +9,17 @@ CONF_PREFIX = "prefix"
 CONF_APPLY_DATE = "apply_date"
 CONF_EXPIRE_DATE = "expire_date"
 
+# 위치가 움직이는 기기(모바일)로 보는 location_entity 도메인. pause_zones 는 이 기기에만 적용·노출한다.
+MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
+
+
+def is_mobile_entity(entity_id: str | None) -> bool:
+    """location_entity 가 모바일 기기(device_tracker/person) 도메인인지 확인한다."""
+    if not entity_id:
+        return False
+    return entity_id.split(".")[0] in MOBILE_ENTITY_DOMAINS
+
+
 def convert_grid(lat: float, lon: float) -> tuple[int, int]:
     """WGS84 좌표를 기상청 격자 좌표로 변환 (원본 로직 완벽 복구)."""
     RE = 6371.00877  # 지구 반경(km)

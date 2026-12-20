@@ -15,12 +15,12 @@ from .api_counter import ApiCallCounterMixin
 from .api_kma import KMAWeatherAPI
 from .area_codes import AreaCodeMixin, ensure_area_data_loaded
 from .astronomy import AstronomyMixin
-from .const import DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY, CONF_PREFIX, haversine, is_korean_coord_loose, safe_float as _safe_float
+from .const import (
+    DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY, CONF_PREFIX,
+    haversine, is_korean_coord_loose, is_mobile_entity, safe_float as _safe_float,
+)
 
 _LOGGER = logging.getLogger(__name__)
-
-# ── pause_zones: 모바일 기기 도메인 ─────────────────────────────────────────
-_MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
 
 # ── pause_zones 이탈 시 갱신 ────────────────────────────────────────────────
 # 존을 벗어난 직후 오래된(존 안에서 멈춘) 데이터를 보지 않도록 한 번 갱신한다.
@@ -31,13 +31,6 @@ _MID_CACHE_MAX_AGE = timedelta(days=3)  # 이보다 오래된 저장 중기예�
 # 정기 업데이트(:15)에서 여러 기기가 한꺼번에 API 를 부르지 않도록 항목 ID 로 정한 10~30초를 기다린다
 _SCHEDULED_DELAY_MIN = 10
 _SCHEDULED_DELAY_SPAN = 21
-
-
-def _is_mobile_entity(entity_id: str | None) -> bool:
-    """location_entity가 device_tracker 또는 person 도메인인지 확인한다."""
-    if not entity_id:
-        return False
-    return entity_id.split(".")[0] in _MOBILE_ENTITY_DOMAINS
 
 
 class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterMixin, DataUpdateCoordinator):
@@ -105,7 +98,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
     def _pause_zones_apply(self) -> bool:
         """pause_zones는 모바일 기기(device_tracker/person)에만 적용된다."""
         return bool(
-            _is_mobile_entity(self.entry.data.get(CONF_LOCATION_ENTITY, ""))
+            is_mobile_entity(self.entry.data.get(CONF_LOCATION_ENTITY, ""))
             and self.entry.options.get("pause_zones", [])
         )
 
