@@ -52,12 +52,19 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.version > 2:
         return False  # 더 새 버전에서 만든 항목은 이 버전이 다룰 수 없다
     if entry.version == 1:
-        hass.config_entries.async_update_entry(
-            entry,
-            unique_id=entry_unique_id(entry.data[CONF_API_KEY], entry.data[CONF_PREFIX]),
-            version=2,
-        )
-        _LOGGER.debug("[%s] 통합 항목을 버전 2 로 옮겼습니다 (고유 ID 를 키 해시로 변경)", entry.data[CONF_PREFIX])
+        api_key, prefix = entry.data.get(CONF_API_KEY), entry.data.get(CONF_PREFIX)
+        if not api_key or not prefix:
+            _LOGGER.error("통합 항목 '%s' 을 옮기지 못했습니다: API 키 또는 접두사가 없어 고유 ID 를 만들 수 없습니다. "
+                          "항목을 지우고 다시 추가해 주세요.", entry.title)
+            return False
+        unique_id = entry_unique_id(api_key, prefix)
+        if any(other.unique_id == unique_id for other in hass.config_entries.async_entries(DOMAIN)
+               if other.entry_id != entry.entry_id):
+            _LOGGER.error("통합 항목 '%s' 을 옮기지 못했습니다: 같은 API 키·접두사로 만든 항목이 이미 있어 같은 고유 ID 가 됩니다. "
+                          "겹치는 항목 하나를 지워 주세요.", entry.title)
+            return False
+        hass.config_entries.async_update_entry(entry, unique_id=unique_id, version=2)
+        _LOGGER.debug("[%s] 통합 항목을 버전 2 로 옮겼습니다 (고유 ID 를 키 해시로 변경)", prefix)
     return True
 
 

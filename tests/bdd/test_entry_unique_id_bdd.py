@@ -58,6 +58,21 @@ def entry_with_version(hass, world, key, prefix, version):
     world["entry"] = entry
 
 
+@given(parsers.parse('API 키 "{key}", 접두어 "{prefix}" 의 해시 고유 ID 버전 2 항목이 있다'))
+def current_entry(hass, world, key, prefix):
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data={"api_key": key, "prefix": prefix},
+                            unique_id=expected_unique_id(key, prefix))
+    entry.add_to_hass(hass)
+    world["entry"] = entry
+
+
+@given(parsers.parse('접두어 "{prefix}" 만 있고 API 키가 없는 이전 버전(1) 항목이 있다'))
+def legacy_entry_without_key(hass, world, prefix):
+    entry = MockConfigEntry(domain=DOMAIN, version=1, data={"prefix": prefix}, unique_id=f"_{prefix}")
+    entry.add_to_hass(hass)
+    world["entry"] = entry
+
+
 @given(parsers.parse('그 항목에 엔티티 "{entity_id}" 와 기기가 등록되어 있다'))
 def registered_entity_and_device(hass, world, entity_id):
     entry = world["entry"]
@@ -117,6 +132,11 @@ def entity_and_device_kept(hass, world, entity_id):
 def aborted(world, reason):
     assert world["result"]["type"] == FlowResultType.ABORT
     assert world["result"]["reason"] == reason
+
+
+@then(parsers.parse('"{text}" 오류 로그가 남는다'))
+def error_logged(caplog, text):
+    assert any(r.levelname == "ERROR" and text in r.getMessage() for r in caplog.records)
 
 
 @then("항목은 옮기기 실패 상태이다")

@@ -15,7 +15,11 @@ MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
 
 
 def entry_unique_id(api_key: str, prefix: str) -> str:
-    """통합 항목 고유 ID: API 키의 SHA-256 해시와 접두사. 키 원문은 설정 저장소·로그에 남기지 않는다."""
+    """통합 항목 고유 ID: API 키의 SHA-256 해시와 접두사.
+
+    고유 ID 는 로그·화면·다른 통합이 보는 곳에 나타날 수 있어 키 원문을 넣지 않는다. 키 자체는 API 호출에 필요해
+    설정 항목의 data 에 그대로 저장되며, 이 함수가 그 저장을 대신하지는 않는다.
+    """
     return f"{hashlib.sha256(api_key.encode()).hexdigest()}_{prefix}"
 
 
