@@ -32,17 +32,23 @@ def _dotted(node):
     return None
 
 
+def _imports(imported, node, name):
+    """`from <모듈> import <imported>` 가 name 을 들여올 수 있는지: 그 이름이거나 Home Assistant 모듈의 와일드카드."""
+    return imported == name or (imported == "*" and (node.module or "").startswith("homeassistant."))
+
+
 def uses_of(name, source):
     """소스에서 name 을 가져오거나 모듈 속성으로 쓰는 곳의 모듈 목록.
 
     `from <모듈> import name` 과 `from <모듈> import *` 은 그 모듈, `<모듈 별칭>.name` 은 별칭이 가리키는 모듈이다.
-    와일드카드는 name 을 실제로 들여오는지 알 수 없어도 그 모듈에서 가져올 수 있는 것으로 본다.
+    Home Assistant 모듈(homeassistant.*)의 와일드카드는 name 을 실제로 들여오는지 알 수 없어도 그 모듈에서 가져올 수
+    있는 것으로 본다. 다른 모듈(상대 import 포함)의 와일드카드는 Home Assistant 이름을 들여오지 않으므로 보지 않는다.
     """
     tree = ast.parse(source)
     aliases = _module_aliases(tree)
     modules = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and any(alias.name in (name, "*") for alias in node.names):
+        if isinstance(node, ast.ImportFrom) and any(_imports(alias.name, node, name) for alias in node.names):
             modules.append(node.module)
         elif isinstance(node, ast.Attribute) and node.attr == name:
             owner = _dotted(node.value)
@@ -79,9 +85,10 @@ def test_home_assistant_names_come_from_public_module(row):
     ("from homeassistant import core\nraise core.HomeAssistantError()", ["homeassistant.core"]),
     ("import homeassistant.core\nraise homeassistant.core.HomeAssistantError()", ["homeassistant.core"]),
     ("from homeassistant.core import *", ["homeassistant.core"]),
+    ("from .const import *\nfrom typing import *", []),
     ("from homeassistant.exceptions import ServiceValidationError", []),
 ], ids=["core 에서 import", "정식 모듈에서 import", "별칭 모듈 속성", "from 으로 가져온 모듈 속성", "전체 경로 속성",
-        "와일드카드 import", "다른 이름"])
+        "HA 모듈 와일드카드", "HA 가 아닌 와일드카드", "다른 이름"])
 def test_uses_of_finds_import_and_attribute_access(source, expected):
     """
     [Given] HomeAssistantError 를 여러 방식으로 쓰는 소스
