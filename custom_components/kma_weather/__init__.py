@@ -12,7 +12,7 @@ from homeassistant.helpers import config_validation as cv
 from zoneinfo import ZoneInfo
 
 from . import geocoding
-from .const import DOMAIN, CONF_PREFIX, is_korean_coord_strict
+from .const import DOMAIN, CONF_API_KEY, CONF_PREFIX, entry_unique_id, is_korean_coord_strict
 from .coordinator import KMAWeatherUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,6 +45,20 @@ def _parse_time_str(time_str: str) -> dt_time:
             f"시각 형식이 올바르지 않습니다: '{time_str}'\n"
             "올바른 형식은 HH:MM 입니다.  예) 09:00  /  21:30"
         )
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """이전 버전 항목을 옮긴다. 1 → 2: 고유 ID 의 API 키 원문을 키 해시로 바꾼다 (엔티티·기기는 항목 ID 기준이라 그대로)."""
+    if entry.version > 2:
+        return False  # 더 새 버전에서 만든 항목은 이 버전이 다룰 수 없다
+    if entry.version == 1:
+        hass.config_entries.async_update_entry(
+            entry,
+            unique_id=entry_unique_id(entry.data[CONF_API_KEY], entry.data[CONF_PREFIX]),
+            version=2,
+        )
+        _LOGGER.debug("[%s] 통합 항목을 버전 2 로 옮겼습니다 (고유 ID 를 키 해시로 변경)", entry.data[CONF_PREFIX])
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

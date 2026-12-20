@@ -11,7 +11,7 @@ import homeassistant.helpers.config_validation as cv
 from urllib.parse import unquote
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY,
-    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, is_mobile_entity
+    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, entry_unique_id, is_mobile_entity
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,7 +106,8 @@ async def _validate_api_key(hass, api_key: str) -> str | None:
 
 
 class KMAWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    # 2: 고유 ID 를 API 키 원문 대신 키 해시로 만든다 (__init__.async_migrate_entry 가 1 → 2 로 옮긴다)
+    VERSION = 2
 
     async def async_step_user(self, user_input=None):
         errors = {}
@@ -119,7 +120,7 @@ class KMAWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 # 검증 통과 → 엔트리 생성
                 await self.async_set_unique_id(
-                    f"{user_input[CONF_API_KEY]}_{user_input[CONF_PREFIX]}"
+                    entry_unique_id(user_input[CONF_API_KEY], user_input[CONF_PREFIX])
                 )
                 self._abort_if_unique_id_configured()
 

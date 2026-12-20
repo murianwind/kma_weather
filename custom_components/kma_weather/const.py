@@ -1,4 +1,5 @@
 """Constants for the KMA Weather integration."""
+import hashlib
 import math
 
 DOMAIN = "kma_weather"
@@ -11,6 +12,11 @@ CONF_EXPIRE_DATE = "expire_date"
 
 # 위치가 움직이는 기기(모바일)로 보는 location_entity 도메인. pause_zones 는 이 기기에만 적용·노출한다.
 MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
+
+
+def entry_unique_id(api_key: str, prefix: str) -> str:
+    """통합 항목 고유 ID: API 키의 SHA-256 해시와 접두사. 키 원문은 설정 저장소·로그에 남기지 않는다."""
+    return f"{hashlib.sha256(api_key.encode()).hexdigest()}_{prefix}"
 
 
 def is_mobile_entity(entity_id: str | None) -> bool:
