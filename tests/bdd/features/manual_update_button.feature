@@ -11,10 +11,12 @@
     조건 위치 엔티티가 "<엔티티>" 이고 접두어가 "pad" 인 통합구성요소가 설정되어 있다
     그러면 업데이트 버튼 "button.pad_manual_update" 는 <결과>
 
-    # 동등분할: 모바일 기기(device_tracker) / 존(zone) / 위치 엔티티 없음
+    # 동등분할: 모바일 기기(device_tracker) / 사람(person) / 존(zone) / 위치 엔티티 없음
+    # 사람(person)은 pause_zones 는 쓸 수 있지만 업데이트 버튼은 만들지 않는다 (버튼은 device_tracker 전용)
     예:
       | 엔티티                | 결과          |
       | device_tracker.phone  | 만들어진다    |
+      | person.minsu          | 만들어지지 않는다 |
       | zone.home             | 만들어지지 않는다 |
       | (없음)                | 만들어지지 않는다 |
 

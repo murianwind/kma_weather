@@ -38,11 +38,11 @@ def token(value):
     "row", table_params(read_csv("location_resolution.csv"), lambda r: r["분류"]))
 def test_resolve_location(row):
     """
-    [Given] 위치 엔티티 상태(좌표 유효/일부 누락/범위 밖/비숫자/없음), 직전 유효 좌표, HA 기본 좌표
+    [Given] 위치 엔티티(존·사람)와 그 상태(좌표 유효/일부 누락/범위 밖/비숫자/없음), 직전 유효 좌표, HA 기본 좌표
     [When]  _resolve_location
     [Then]  엔티티 좌표 → 직전 유효 좌표 → HA 기본 좌표 → (없음) 순으로 결정된다
     """
-    coord = make_coordinator(location_entity="zone.home")
+    coord = make_coordinator(location_entity=row["위치_엔티티"])
     attributes = {}
     for key, column in (("latitude", "엔티티_위도"), ("longitude", "엔티티_경도")):
         if row[column] != "(없음)":
