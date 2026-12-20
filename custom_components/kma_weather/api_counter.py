@@ -13,14 +13,13 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
+# 호출 횟수를 세는 API. 공유 사전에는 이 키들 말고 "date", "last_reason" 만 함께 둔다.
+COUNTER_KEYS = ("단기예보", "중기예보", "에어코리아_측정소", "에어코리아_대기", "기상특보", "꽃가루", "자외선지수")
+
 
 class ApiCallCounterMixin:
     def _init_api_counter(self, hass) -> None:
-        self._api_call_counts: dict[str, int] = {
-            "단기예보": 0, "중기예보": 0,
-            "에어코리아_측정소": 0, "에어코리아_대기": 0,
-            "기상특보": 0, "꽃가루": 0, "자외선지수": 0,
-        }
+        self._api_call_counts: dict[str, int] = dict.fromkeys(COUNTER_KEYS, 0)
         self._api_call_date: str | None = None
         self._api_call_store = Store(hass, version=1, key=f"{DOMAIN}_global_api_calls")
         self._api_call_store_loaded = False
@@ -28,21 +27,17 @@ class ApiCallCounterMixin:
 
     @property
     def _shared_counts(self) -> dict[str, int]:
-        return self.hass.data.setdefault(f"{DOMAIN}_api_call_counts", {
-            "단기예보": 0, "중기예보": 0,
-            "에어코리아_측정소": 0, "에어코리아_대기": 0,
-            "기상특보": 0, "꽃가루": 0, "자외선지수": 0,
-            "date": None,
-        })
+        return self.hass.data.setdefault(
+            f"{DOMAIN}_api_call_counts", {**dict.fromkeys(COUNTER_KEYS, 0), "date": None}
+        )
 
     def _inject_counter(self, reason: str = "자동 업데이트") -> None:
         def _increment(key: str) -> None:
             now_date = datetime.now(self.api.tz).strftime("%Y%m%d")
             shared = self._shared_counts
             if shared.get("date") and shared["date"] != now_date:
-                for k in list(shared.keys()):
-                    if k not in ("date", "last_reason"):
-                        shared[k] = 0
+                for k in COUNTER_KEYS:
+                    shared[k] = 0
                 _LOGGER.debug("API 호출 카운터 자정 초기화: %s → %s", shared["date"], now_date)
                 self.hass.async_create_task(self._save_api_calls())
             shared["date"] = now_date
@@ -88,7 +83,7 @@ class ApiCallCounterMixin:
 
     def api_call_total(self) -> int:
         shared = self._shared_counts
-        return sum(v for k, v in shared.items() if k not in ("date", "last_reason"))
+        return sum(shared.get(k, 0) for k in COUNTER_KEYS)
 
     async def _notify_api_counter_listeners(self) -> None:
         try:
