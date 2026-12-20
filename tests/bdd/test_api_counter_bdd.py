@@ -30,6 +30,13 @@ def counted_yesterday(world, n):
     world.coord.hass.async_create_task = MagicMock(side_effect=lambda c: getattr(c, "close", lambda: None)())
 
 
+@given(parsers.parse('어제 날짜로 단기예보 {short:d}회와 기상특보 {warn:d}회 호출이 "{reason}" 이유로 집계되어 있다'))
+def counted_yesterday_with_reason(world, short, warn, reason):
+    counted_yesterday(world, short)
+    shared = world.coord._shared_counts
+    shared["기상특보"], shared["last_reason"] = warn, reason
+
+
 @given("다른 기기의 코디네이터가 알림을 받다가 오류를 낸다")
 def other_coordinator_fails(world):
     world.coord = make_coordinator()
@@ -53,6 +60,12 @@ def resolved_in_seoul(world):
 def first_call_today(world):
     with freeze_time("2026-01-02 10:00:00+09:00"):
         world.coord.api._call_counter_ref("단기예보")
+
+
+@when(parsers.parse('오늘 처음으로 단기예보 API 가 "{reason}" 이유로 호출된다'))
+def first_call_today_with_reason(world, reason):
+    world.coord._inject_counter(reason)
+    first_call_today(world)
 
 
 @when("API 호출 카운터 알림을 보낸다")
@@ -88,3 +101,18 @@ def failure_logged(world):
 def caches_cleared(world):
     assert world.coord.api._pollen_cache["pine"]["today"] is None
     assert world.coord._wf_pm_today is None
+
+
+@then(parsers.parse("API 호출 횟수 합계는 {total:d} 이다"))
+def call_total(world, total):
+    assert world.coord.api_call_total() == total
+
+
+@then(parsers.parse('집계일은 "{day}" 이다'))
+def counted_day(world, day):
+    assert world.coord._shared_counts["date"] == day
+
+
+@then(parsers.parse('마지막 호출 이유는 "{reason}" 이다'))
+def last_reason(world, reason):
+    assert world.coord._shared_counts["last_reason"] == reason

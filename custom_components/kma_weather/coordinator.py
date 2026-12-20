@@ -65,7 +65,8 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         # 갱신 실패 표시: 지금 실패 중인지(다음 성공 때 풀림)와 마지막 실패 시각(기록으로 남음)
         self.update_failed: bool = False
         self.last_update_failed_at: datetime | None = None
-        # 미신청/중지가 감지된 핵심 API 이름("단기예보"/"중기예보"). 다음 정상 갱신 때 풀린다.
+        # 미신청/중지가 감지된 핵심 API 이름("단기예보"/"중기예보"). 정상 갱신으로만 풀린다.
+        # 실패·일시정지로 끝난 갱신은 API 상태를 알려 주지 않으므로 표시를 그대로 둔다.
         self.stopped_api: str | None = None
         self._scheduled_pending = False       # :15 정기 업데이트가 시작되어 진행 중
 

@@ -107,6 +107,11 @@ def counted_today(world, short, mid):
     shared["단기예보"], shared["중기예보"] = short, mid
 
 
+@given("이번 업데이트에서 API 가 응답하지 않는다")
+def api_no_response(world):
+    world.coord.api.fetch_data = AsyncMock(return_value=None)
+
+
 @given(parsers.parse('중지된 API 로 "{name}"가 감지된 적이 있다'))
 def stopped_detected_before(world, name):
     world.coord.stopped_api = name
@@ -182,3 +187,8 @@ def stopped_attribute(world, name):
 @then('"API_중지_감지" 속성은 없다')
 def no_stopped_attribute(world):
     assert "API_중지_감지" not in world.attrs
+
+
+@then("갱신 실패로 표시된다")
+def update_failed(world):
+    assert world.coord.update_failed is True
