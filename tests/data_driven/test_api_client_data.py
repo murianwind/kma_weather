@@ -48,12 +48,12 @@ USER_AGENT_ROWS = table_params(read_csv("user_agent.csv"), lambda r: r["분류"]
 @pytest.mark.parametrize("row", USER_AGENT_ROWS)
 def test_nominatim_user_agent(row):
     """
-    [Given] 표의 설치 ID(읽지 못하면 없음)와 API 키
+    [Given] 표의 설치 ID(읽지 못하면 없음)
     [When]  User-Agent 를 만든다
-    [Then]  표의 값이다 (설치 ID 앞 12자리, 없으면 키 해시 앞 12자리, 둘 다 없으면 앱 이름만)
+    [Then]  표의 값이다 (설치 ID 앞 12자리, 없으면 앱 이름만)
     """
     with patch.object(geocoding, "_installation_id", installation_id_of(row)):
-        assert run(geocoding.user_agent(None, api_key_of(row))) == row["기대_User-Agent"]
+        assert run(geocoding.user_agent(None)) == row["기대_User-Agent"]
 
 
 @pytest.mark.parametrize("row", USER_AGENT_ROWS)

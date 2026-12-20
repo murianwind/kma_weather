@@ -162,11 +162,11 @@ async def test_astro_service_picks_ready_entry_in_setup_order(row, hass):
 
 
 
-async def test_astro_service_geocodes_with_first_loaded_entry_api_key(hass):
+async def test_astro_service_geocodes_without_api_key(hass):
     """
     [Given] 통합 항목 두 개(설정 순서 A, B)가 불러와져 있고 각각 API 키가 다름
     [When]  천문 정보 서비스를 호출한다
-    [Then]  주소 검색에는 설정 순서상 첫 항목의 API 키가 넘어간다 (설치 ID 를 못 읽을 때 User-Agent 를 정하는 데만 쓰임)
+    [Then]  주소 검색에는 API 키를 넘기지 않는다 (키에서 만든 값을 외부 User-Agent 로 보내지 않는다)
     """
     coordinators = load_entries(hass, ["A", "B"], ["B", "A"], {"A": True, "B": True})
     for name, coordinator in coordinators.items():
@@ -177,16 +177,16 @@ async def test_astro_service_geocodes_with_first_loaded_entry_api_key(hass):
     with patch("custom_components.kma_weather.geocoding.search_address", search):
         await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
 
-    search.assert_awaited_once_with(hass, "서울", api_key="key_A")
+    search.assert_awaited_once_with(hass, "서울")
 
 
 @pytest.mark.parametrize(("setup_order", "loaded_order"), [([], []), (["A"], []), ([], ["X"])],
                          ids=["통합 없음", "설정만 있고 불러오지 않음", "설정 목록에 없이 불러옴"])
-async def test_astro_service_geocodes_without_api_key_when_no_listed_entry_is_loaded(hass, setup_order, loaded_order):
+async def test_astro_service_geocodes_before_checking_loaded_entries(hass, setup_order, loaded_order):
     """
     [Given] 설정 목록에 있으면서 불러온 통합 항목이 없음
     [When]  천문 정보 서비스를 호출한다
-    [Then]  주소 검색에는 API 키 없이(None) 넘어간다 (그 뒤 "등록되지 않음" 안내로 끝난다)
+    [Then]  주소 검색을 한 뒤 "등록되지 않음" 안내로 끝난다
     """
     load_entries(hass, setup_order, loaded_order, {})
     search = AsyncMock(return_value=(37.5, 126.9, "서울"))
@@ -195,4 +195,4 @@ async def test_astro_service_geocodes_without_api_key_when_no_listed_entry_is_lo
         with pytest.raises(HomeAssistantError, match="등록되지 않았습니다"):
             await _handle_get_astronomical_info(build_call(hass, {"주소": "서울", "날짜": "0", "시각": "(없음)"}))
 
-    search.assert_awaited_once_with(hass, "서울", api_key=None)
+    search.assert_awaited_once_with(hass, "서울")

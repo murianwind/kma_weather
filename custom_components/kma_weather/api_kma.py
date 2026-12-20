@@ -543,7 +543,7 @@ class KMAWeatherAPI:
         cached = self._address_cache
         if cached and cached[0] == key and (cached[2] or _monotonic() - cached[3] < _ADDRESS_RETRY_INTERVAL):
             return cached[1]
-        user_agent = await geocoding.user_agent(self.hass, self.api_key)
+        user_agent = await geocoding.user_agent(self.hass)
         address, found = await geocoding.reverse_address(self._fetch, user_agent, lat, lon)
         self._address_cache = (key, address, found, _monotonic())
         return address

@@ -123,12 +123,6 @@ def _loaded_coordinators(hass: HomeAssistant) -> list[KMAWeatherUpdateCoordinato
             if entry.entry_id in loaded]
 
 
-def _geocoding_api_key(hass: HomeAssistant) -> str | None:
-    """주소 검색 User-Agent 용 API 키: 설정 순서상 첫 항목의 키 (설치 ID 를 읽지 못할 때만 쓰인다)."""
-    coordinators = _loaded_coordinators(hass)
-    return coordinators[0].api.api_key if coordinators else None
-
-
 def _pick_astronomy_coordinator(hass: HomeAssistant) -> KMAWeatherUpdateCoordinator:
     """천문 계산에 쓸 coordinator 를 고른다.
 
@@ -204,7 +198,7 @@ async def _handle_get_astronomical_info(call: ServiceCall) -> dict:
         target_time = now_kst.time().replace(second=0, microsecond=0)
 
     # ── 4. 주소 → 위경도 ──────────────────────────────────────────────────
-    lat, lon, display_name = await geocoding.search_address(hass, raw_address, api_key=_geocoding_api_key(hass))
+    lat, lon, display_name = await geocoding.search_address(hass, raw_address)
 
     if lat is None:
         raise HomeAssistantError(
