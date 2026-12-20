@@ -52,6 +52,13 @@ def open_form(hass, world):
     world["result"] = run_on(hass, hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER}))
 
 
+@when("통합구성요소 옵션 화면을 연다")
+def open_options(hass, world):
+    entry = MockConfigEntry(domain=DOMAIN, data={"api_key": "key", "prefix": "home", "location_entity": "zone.home"})
+    entry.add_to_hass(hass)
+    world["result"] = run_on(hass, hass.config_entries.options.async_init(entry.entry_id))
+
+
 def submit(hass, world, user_input):
     async def go():
         opened = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
@@ -97,3 +104,10 @@ def entry_created(world, title):
 def aborted(world, reason):
     assert world["result"]["type"] == FlowResultType.ABORT
     assert world["result"]["reason"] == reason
+
+
+@then(parsers.parse('위치 엔티티로 고를 수 있는 도메인은 "{domains}" 이다'))
+def location_selector_domains(world, domains):
+    schema = world["result"]["data_schema"].schema
+    location = next(value for key, value in schema.items() if key == "location_entity")
+    assert location.config["domain"] == domains.split(", ")
