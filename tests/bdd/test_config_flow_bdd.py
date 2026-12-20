@@ -7,7 +7,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_bdd import given, parsers, scenarios, then, when
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.kma_weather.const import DOMAIN
+from custom_components.kma_weather.const import DOMAIN, entry_unique_id
 from testkit.aio import run_on
 
 scenarios("features/config_flow.feature")
@@ -42,8 +42,8 @@ def entity_state(hass, entity, name):
 
 @given(parsers.parse('API 키 "{key}", 접두어 "{prefix}" 으로 이미 등록되어 있다'))
 def already_registered(hass, key, prefix):
-    MockConfigEntry(domain=DOMAIN, data={"api_key": key, "prefix": prefix},
-                    unique_id=f"{key}_{prefix}").add_to_hass(hass)
+    MockConfigEntry(domain=DOMAIN, version=2, data={"api_key": key, "prefix": prefix},
+                    unique_id=entry_unique_id(key, prefix)).add_to_hass(hass)
 
 
 # ── 만일 (When) ──────────────────────────────────────────────────────────────
