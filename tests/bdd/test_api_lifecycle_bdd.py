@@ -89,9 +89,32 @@ def stopped_recorded(world, name):
     coord.api._approved_apis = set()
     coord._shared_counts = {"단기예보": 5, "중기예보": 3, "에어코리아_측정소": 2, "에어코리아_대기": 2,
                             "기상특보": 2, "꽃가루": 1, "date": "20260428",
-                            "last_reason": "자동 업데이트", "api_중지": name}
+                            "last_reason": "자동 업데이트"}
     coord.api_call_total = MagicMock(return_value=15)
+    coord.stopped_api = name
     world.sensor_coordinator = coord
+
+
+@given("중지된 API 기록이 없다")
+def no_stopped_recorded(world):
+    stopped_recorded(world, "단기예보")
+    world.sensor_coordinator.stopped_api = None
+
+
+@given(parsers.parse("오늘 단기예보 {short:d}회와 중기예보 {mid:d}회 호출이 집계되어 있다"))
+def counted_today(world, short, mid):
+    shared = world.coord._shared_counts
+    shared["단기예보"], shared["중기예보"] = short, mid
+
+
+@given("이번 업데이트에서 API 가 응답하지 않는다")
+def api_no_response(world):
+    world.coord.api.fetch_data = AsyncMock(return_value=None)
+
+
+@given(parsers.parse('중지된 API 로 "{name}"가 감지된 적이 있다'))
+def stopped_detected_before(world, name):
+    world.coord.stopped_api = name
 
 
 # ── 만일 (When) ──────────────────────────────────────────────────────────────
@@ -137,7 +160,18 @@ def cache_matches_expected(world, expected):
 
 @then(parsers.parse('중지된 API 로 "{name}"가 기록된다'))
 def stopped_recorded_then(world, name):
-    assert world.coord._shared_counts.get("api_중지") == name
+    assert world.coord.stopped_api == name
+    assert "api_중지" not in world.coord._shared_counts   # 호출 수 사전에는 섞지 않는다
+
+
+@then("중지된 API 기록은 없다")
+def no_stopped_then(world):
+    assert world.coord.stopped_api is None
+
+
+@then(parsers.parse("API 호출 횟수 합계는 {total:d}이다"))
+def call_total(world, total):
+    assert world.coord.api_call_total() == total
 
 
 @then(parsers.parse("센서 데이터의 기온은 {temp:d}도이다"))
@@ -148,3 +182,13 @@ def temperature(world, temp):
 @then(parsers.parse('"API_중지_감지" 속성에 "{name}"가 들어 있다'))
 def stopped_attribute(world, name):
     assert name in world.attrs["API_중지_감지"]
+
+
+@then('"API_중지_감지" 속성은 없다')
+def no_stopped_attribute(world):
+    assert "API_중지_감지" not in world.attrs
+
+
+@then("갱신 실패로 표시된다")
+def update_failed(world):
+    assert world.coord.update_failed is True

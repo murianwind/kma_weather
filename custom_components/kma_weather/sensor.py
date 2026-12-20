@@ -388,9 +388,9 @@ class KMACustomSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
                 "집계일":          counts.get("date") or "-",
                 "마지막_호출_이유": counts.get("last_reason") or "-",
             }
-            api_중지 = counts.get("api_중지")
-            if api_중지:
-                attrs["API_중지_감지"] = f"{api_중지} 미신청 또는 중지됨"
+            stopped_api = self.coordinator.stopped_api
+            if stopped_api:
+                attrs["API_중지_감지"] = f"{stopped_api} 미신청 또는 중지됨"
             return attrs
 
         # ── 업데이트 시간 센서: 갱신 실패 표시 (데이터 유무와 무관) ──────────

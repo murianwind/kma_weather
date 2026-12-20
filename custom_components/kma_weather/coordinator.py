@@ -65,6 +65,9 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         # 갱신 실패 표시: 지금 실패 중인지(다음 성공 때 풀림)와 마지막 실패 시각(기록으로 남음)
         self.update_failed: bool = False
         self.last_update_failed_at: datetime | None = None
+        # 미신청/중지가 감지된 핵심 API 이름("단기예보"/"중기예보"). 정상 갱신으로만 풀린다.
+        # 실패·일시정지로 끝난 갱신은 API 상태를 알려 주지 않으므로 표시를 그대로 둔다.
+        self.stopped_api: str | None = None
         self._scheduled_pending = False       # :15 정기 업데이트가 시작되어 진행 중
 
         self._init_area_codes()
@@ -475,8 +478,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     await self._clear_mid_cache()
                     self._daily_date = self._daily_max_temp = self._daily_min_temp = None
                     self._wf_am_today = self._wf_pm_today = None
-                    shared = self._shared_counts
-                    shared["api_중지"] = which
+                    self.stopped_api = which
                     # 예보(weather)만 비우고, 다른 API 값(대기질·꽃가루·자외선)은 직전 것을 남긴다.
                     prev = self._cached_data or {}
                     empty = {
@@ -550,6 +552,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
 
                 self._cached_data = new_data
                 self._last_update_ok_at = self._now()
+                self.stopped_api = None
                 # 저장 함수들은 쓰기 실패를 로그만 남기고 넘기므로, 저장 실패는 갱신 실패로 보지 않는다.
                 await self._save_approved_apis()
                 await self._save_api_calls()
