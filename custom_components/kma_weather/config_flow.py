@@ -11,10 +11,13 @@ import homeassistant.helpers.config_validation as cv
 from urllib.parse import unquote
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY,
-    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, is_mobile_entity
+    CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, is_mobile_entity
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# 위치 엔티티로 고를 수 있는 도메인: 고정 위치(zone)와 모바일 기기(device_tracker/person)
+LOCATION_ENTITY_DOMAINS = ["zone", *MOBILE_ENTITY_DOMAINS]
 
 # 공공데이터포털 API 에러 코드 → 사용자 메시지
 _API_ERROR_MESSAGES = {
@@ -139,7 +142,7 @@ class KMAWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_API_KEY): str,
                 vol.Required(CONF_PREFIX): str,
                 vol.Optional(CONF_LOCATION_ENTITY): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["zone", "device_tracker"])
+                    selector.EntitySelectorConfig(domain=LOCATION_ENTITY_DOMAINS)
                 ),
                 vol.Optional(CONF_APPLY_DATE): cv.string,
                 vol.Optional(CONF_EXPIRE_DATE): cv.string,
@@ -185,7 +188,7 @@ class KMAWeatherOptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_LOCATION_ENTITY,
                 default=location_entity,
             ): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["zone", "device_tracker"])
+                selector.EntitySelectorConfig(domain=LOCATION_ENTITY_DOMAINS)
             ),
             vol.Optional(
                 CONF_APPLY_DATE,
