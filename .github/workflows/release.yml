@@ -76,13 +76,14 @@ jobs:
           SHA: ${{ github.sha }}
           SELF: ${{ github.job }}
         run: |
-          # 모든 페이지의 검사를 모은 뒤 지금 실행 중인 이 작업(SELF)은 뺀다.
-          runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" --jq '.check_runs[]' \
+          # 모든 페이지의 검사를 모은 뒤 지금 실행 중인 이 작업(SELF)은 뺀다. 같은 검사를 다시 돌렸으면 최신 결과만 본다(filter=latest).
+          runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100&filter=latest" --jq '.check_runs[]' \
             | jq -s --arg self "$SELF" '[.[] | select(.name != $self)]')"
           failed=0
           for name in $REQUIRED_CHECKS; do
-            if ! jq -e --arg name "$name" 'any(.[]; .name == $name)' <<< "$runs" > /dev/null; then
-              echo "::error::필수 검사 '$name' 가 이 커밋($SHA)에서 실행되지 않았습니다."
+            # 필수 검사는 건너뜀(skipped)·중립(neutral)이 아니라 성공(success)이어야 한다.
+            if ! jq -e --arg name "$name" 'any(.[]; .name == $name and .conclusion == "success")' <<< "$runs" > /dev/null; then
+              echo "::error::필수 검사 '$name' 가 이 커밋($SHA)에서 성공하지 않았습니다(실행되지 않았거나 건너뜀·실패·진행 중)."
               failed=1
             fi
           done
