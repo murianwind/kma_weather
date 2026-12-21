@@ -59,8 +59,13 @@ def respond_json(value):
 def release_token(world, state):
     # Actions 는 ${{ secrets.RELEASE_TOKEN != '' }} 를 "true"/"false" 로 바꿔 넣는다
     world["env"]["RELEASE_TOKEN_SET"] = "false" if state == "없다" else "true"
-    repo = "exit 1" if state == "만료됐다" else respond_json({"full_name": "Murianwind/kma_weather"})
-    world["gh"] = gh_dispatch([("repos/Murianwind/kma_weather", repo)])
+    # 만료된 토큰은 모든 API 가 거부하고, 읽기만 되는 토큰은 쓰기(git blob 만들기)만 거부된다
+    read = "exit 1" if state == "만료됐다" else respond_json({"full_name": "Murianwind/kma_weather"})
+    write = respond_json({"sha": "blob-sha"}) if state == "쓸 수 있다" else "exit 1"
+    world["gh"] = gh_dispatch([
+        ("-X POST repos/Murianwind/kma_weather/git/blobs", write),
+        ("repos/Murianwind/kma_weather", read),
+    ])
 
 
 @given("지난 릴리스가 없다")
