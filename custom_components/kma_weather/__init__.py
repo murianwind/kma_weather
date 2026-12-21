@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, date, time as dt_time
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from zoneinfo import ZoneInfo
@@ -72,13 +72,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up KMA Weather from a config entry."""
     hass.data.setdefault(DOMAIN, {})
     coordinator = KMAWeatherUpdateCoordinator(hass, entry)
+    # 옵션(위치 엔티티·pause_zones·적용일·만료일)을 저장하면 다시 읽어 바로 반영한다.
+    # 설정이 중간에 실패해도 Home Assistant 가 등록을 함께 풀어 준다.
+    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
     # 재로드(다시 읽어오기) 시 첫 갱신 이유 표시
     coordinator._update_reason = "다시 읽어오기"
 
-    # HA 시작 시 여러 디바이스가 동시에 API를 호출하여 429 에러가 발생하는 것을 방지
-    delay = 10 + (zlib.adler32(str(entry.entry_id).encode()) % 21)
-    if delay > 0:
+    # HA 가 시작하는 중에는 여러 항목이 한꺼번에 API 를 호출해 429 오류가 나지 않도록 항목마다 정한 10~30초를 기다린다.
+    # 실행 중에 다시 읽을 때(옵션 저장 등)는 한 항목뿐이므로 기다리지 않는다.
+    if hass.state is not CoreState.running:
+        delay = 10 + (zlib.adler32(str(entry.entry_id).encode()) % 21)
         _LOGGER.debug("[%s] 부하 분산을 위해 %d초 후 첫 데이터를 가져옵니다.", entry.data.get(CONF_PREFIX, "kma"), delay)
         await asyncio.sleep(delay)
 
@@ -87,8 +91,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data[DOMAIN][entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # 옵션(위치 엔티티·pause_zones·적용일·만료일)을 저장하면 다시 읽어 바로 반영한다
-    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
     if not hass.services.has_service(DOMAIN, SERVICE_GET_ASTRONOMICAL_INFO):
         hass.services.async_register(

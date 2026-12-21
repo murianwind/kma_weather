@@ -33,6 +33,11 @@ _SCHEDULED_DELAY_MIN = 10
 _SCHEDULED_DELAY_SPAN = 21
 
 
+def _store_key(entry, target_entity: str) -> str:
+    """저장소 키에 쓰는 위치 엔티티 부분. 위치 엔티티가 비어 있으면 항목 ID 를 쓴다."""
+    return target_entity.replace(".", "_") if target_entity else entry.entry_id
+
+
 class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterMixin, DataUpdateCoordinator):
     def __init__(self, hass, entry):
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=None)
@@ -68,23 +73,26 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self._sun_times: dict = {}
         self._init_skyfield(hass)
 
-        # 저장소 키는 처음 설정한 위치 엔티티로 정한다. 옵션으로 위치를 바꿔도 승인 API·캐시 저장본을 그대로 이어 쓴다.
-        target_entity = entry.data.get(CONF_LOCATION_ENTITY, "default_location")
-        safe_key = target_entity.replace(".", "_") if target_entity else entry.entry_id
-        self._store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_daily_temp")
+        # 저장소 키: 승인 API 목록은 API 키에 딸린 것이라 처음 설정한 위치 엔티티 기준으로 이어 쓰고,
+        # 위치에 딸린 일 기온·측정소·중기예보는 지금 쓰는 위치 엔티티 기준으로 따로 쓴다(옵션으로 위치를 바꾸면 새로 시작).
+        # 옵션으로 위치를 바꾸지 않았으면 두 키는 같다.
+        entry_key = _store_key(entry, entry.data.get(CONF_LOCATION_ENTITY, "default_location"))
+        location_key = _store_key(entry, entry.options.get(CONF_LOCATION_ENTITY)
+                                  or entry.data.get(CONF_LOCATION_ENTITY, "default_location"))
+        self._store = Store(hass, version=1, key=f"{DOMAIN}_{location_key}_daily_temp")
         self._store_loaded = False
 
         self._init_api_counter(hass)   # self.api 가 만들어진 뒤에만 호출할 수 있다
 
-        self._approved_store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_approved_apis")
+        self._approved_store = Store(hass, version=1, key=f"{DOMAIN}_{entry_key}_approved_apis")
         self._approved_store_loaded = False
 
-        self._station_store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_station_cache")
+        self._station_store = Store(hass, version=1, key=f"{DOMAIN}_{location_key}_station_cache")
         self._station_store_loaded = False
 
         # 중기예보는 하루 1회(18시)만 발표되고 발표 직후 한동안은 조회가 비므로,
         # 재시작해도 직전 발표를 이어받도록 저장해 둔다.
-        self._mid_store = Store(hass, version=1, key=f"{DOMAIN}_{safe_key}_mid_cache")
+        self._mid_store = Store(hass, version=1, key=f"{DOMAIN}_{location_key}_mid_cache")
         self._mid_store_loaded = False
         self._mid_saved_tm_fc: str | None = None  # 마지막으로 저장소에 쓴 발표 시각 (같은 발표는 다시 쓰지 않음)
 

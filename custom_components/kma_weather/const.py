@@ -15,7 +15,11 @@ MOBILE_ENTITY_DOMAINS = ("device_tracker", "person")
 
 
 def location_entity(entry) -> str:
-    """통합 항목이 쓰는 위치 엔티티: 옵션에 값이 있으면 그것, 없으면 처음 설정한 값 (둘 다 없으면 "")."""
+    """통합 항목이 쓰는 위치 엔티티: 옵션에 값이 있으면 그것, 없으면 처음 설정한 값 (둘 다 없으면 "").
+
+    옵션 화면은 처음 설정 값을 기본값으로 보여 주므로, 옵션에서 비우면 처음 설정한 위치로 돌아간다.
+    위치를 "없음"(HA 기본 위치)으로 바꾸려면 항목을 다시 추가한다.
+    """
     return entry.options.get(CONF_LOCATION_ENTITY) or entry.data.get(CONF_LOCATION_ENTITY) or ""
 
 
