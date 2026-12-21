@@ -50,21 +50,27 @@ def frame_helper_for_fake_hass():
     부르는데, frame 도우미는 실제 hass fixture가 있을 때만 준비된다. 실제 HA에서는 늘 준비돼
     있고 커스텀 통합은 무시(IGNORE)로 처리되므로, 테스트에서도 준비된 상태를 흉내 낸다.
     (config_entry 인자는 HA 2024.11에 생겨, hacs.json의 최소 버전 2024.1.0을 지키려고 넘기지 않는다.)
+    준비는 공개 함수 frame.async_setup 으로 하고, 준비 여부 확인과 되돌리기만 내부 상태를 본다.
+    실제 hass fixture는 나중에 스스로 frame.async_setup(hass)를 불러 이 가짜를 덮어쓴다.
     """
     import threading
     from unittest.mock import MagicMock
     from homeassistant.helpers import frame
 
-    if frame._hass.hass is not None:  # 실제 hass fixture가 이미 준비했다
+    state = getattr(frame, "_hass", None)
+    assert state is not None and hasattr(state, "hass"), (
+        "homeassistant.helpers.frame 의 내부 구조(_hass.hass)가 바뀌었다: 이 fixture를 새 구조에 맞춰 고친다"
+    )
+    if state.hass is not None:  # 이미 누군가 준비했다
         yield
         return
     fake = MagicMock()
     fake.loop_thread_id = threading.get_ident()  # 이벤트 루프 스레드에서 부른 것으로 처리
-    frame._hass.hass = fake
+    frame.async_setup(fake)
     try:
         yield
     finally:
-        frame._hass.hass = None
+        state.hass = None
 
 
 @pytest.fixture(autouse=True)
