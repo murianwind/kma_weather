@@ -1,0 +1,122 @@
+name: Release
+
+# 수동 실행(workflow_dispatch) 전용. main 의 최신 커밋으로 GitHub 릴리스를 만든다.
+# - 버전은 custom_components/kma_weather/manifest.json 의 version 을 쓰고, 태그는 v<버전> 이다.
+#   새 릴리스를 만들려면 먼저 manifest.json 버전을 올리는 PR 을 머지한다.
+# - 같은 태그가 이미 있거나, 이 커밋에서 필수 검사(Pytest 의 test, HACS Validate 의 validate)가 통과하지 않았거나
+#   다른 검사 중 통과하지 않은 것이 있으면 만들지 않는다.
+# - 릴리스 노트를 비우면 지난 릴리스 이후 머지된 PR 목록으로 자동 작성한다.
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "릴리스 제목에서 버전 뒤에 붙일 말 (비우면 버전만)"
+        required: false
+        type: string
+      notes:
+        description: "릴리스 노트(마크다운). 비우면 지난 릴리스 이후 PR 목록으로 자동 작성"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  MANIFEST: custom_components/kma_weather/manifest.json
+  # 꼭 통과해야 하는 검사(check run) 이름: Pytest 워크플로의 test, HACS Validate 워크플로의 validate 작업
+  REQUIRED_CHECKS: "test validate"
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: 파이프 앞쪽 명령이 실패해도 단계가 실패한다
+
+jobs:
+  # 작업에 name 을 따로 두지 않는다: 검사 이름이 작업 ID(release)가 되고, 아래에서 github.job 으로 자기 자신을 뺀다.
+  release:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write   # 태그와 릴리스 만들기
+      checks: read      # 이 커밋의 검사 결과 확인
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 버전 읽기
+        id: version
+        run: |
+          version="$(jq -r '.version // empty' "$MANIFEST")"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::manifest.json 의 version 이 X.Y.Z 형식이 아닙니다: '$version'"
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: 같은 태그가 없는지 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # API 오류(인증·네트워크)는 set -e 로 이 단계를 실패시킨다. 태그가 없으면 빈 목록이 온다.
+          found="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
+            | jq --arg ref "refs/tags/$TAG" '[.[] | select(.ref == $ref)] | length')"
+          if [ "$found" != "0" ]; then
+            echo "::error::태그 $TAG 가 이미 있습니다. manifest.json 버전을 올린 뒤 다시 실행하세요."
+            exit 1
+          fi
+
+      - name: 이 커밋의 검사가 모두 통과했는지 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          SELF: ${{ github.job }}
+        run: |
+          # 모든 페이지의 검사를 모은 뒤 지금 실행 중인 이 작업(SELF)은 뺀다. 같은 검사를 다시 돌렸으면 최신 결과만 본다(filter=latest).
+          runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100&filter=latest" --jq '.check_runs[]' \
+            | jq -s --arg self "$SELF" '[.[] | select(.name != $self)]')"
+          failed=0
+          for name in $REQUIRED_CHECKS; do
+            # 필수 검사는 건너뜀(skipped)·중립(neutral)이 아니라 성공(success)이어야 한다.
+            if ! jq -e --arg name "$name" 'any(.[]; .name == $name and .conclusion == "success")' <<< "$runs" > /dev/null; then
+              echo "::error::필수 검사 '$name' 가 이 커밋($SHA)에서 성공하지 않았습니다(실행되지 않았거나 건너뜀·실패·진행 중)."
+              failed=1
+            fi
+          done
+          bad="$(jq -r '.[] | select(.status != "completed" or (.conclusion | IN("success", "skipped", "neutral") | not)) | "\(.name): \(.status) \(.conclusion)"' <<< "$runs")"
+          if [ -n "$bad" ]; then
+            echo "::error::통과하지 않았거나 아직 끝나지 않은 검사가 있습니다:"
+            echo "$bad"
+            failed=1
+          fi
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "검사 $(jq 'length' <<< "$runs") 개 모두 통과"
+
+      - name: 릴리스 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ github.sha }}
+          TITLE_SUFFIX: ${{ inputs.title }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          title="$TAG"
+          if [ -n "$TITLE_SUFFIX" ]; then
+            title="$TAG - $TITLE_SUFFIX"
+          fi
+          args=(--repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$title")
+          if [ -n "$NOTES" ]; then
+            notes_file="$RUNNER_TEMP/release-notes.md"
+            printf '%s\n' "$NOTES" > "$notes_file"
+            args+=(--notes-file "$notes_file")
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "$TAG" "${args[@]}"
+          echo "릴리스 $TAG 를 만들었습니다: $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
