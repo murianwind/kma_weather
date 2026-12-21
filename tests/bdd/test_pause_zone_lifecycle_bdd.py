@@ -71,12 +71,19 @@ def subscriptions(world):
 
 
 # ── 만일 (When) ──────────────────────────────────────────────────────────────
+@given("통합구성요소를 시작했다")
 @when("통합구성요소를 시작한다")
 def setup(world):
     with patch.object(coordinator_module, "async_track_state_change_event") as track, \
             patch.object(coordinator_module, "async_track_time_change"):
         run(world.coord.async_setup())
     world.track = track
+
+
+@when("기기의 존 안 위치가 들어온다")
+def location_arrives_inside(world):
+    world.coord._resolve_location.return_value = HOME
+    world.coord._handle_location_change(None)   # 위치 엔티티 상태가 바뀌었다는 이벤트
 
 
 @when("통합구성요소를 해제한다")
