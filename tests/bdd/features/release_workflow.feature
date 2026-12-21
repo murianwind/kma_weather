@@ -45,6 +45,22 @@
       | manifest.json README.md                  | 같음          | 계속한다 |
       | custom_components/kma_weather/sensor.py  | 같음          | 계속한다 |
 
+  시나리오 개요: 바뀐 내용을 확인하는 API 가 실패하면 릴리스로 넘어가지 않는다
+    조건 지난 릴리스 이후 바뀐 파일이 "manifest.json" 이다
+    그리고 "<API>" API 가 실패한다
+    만일 "지난 릴리스 이후 바뀐 내용이 있는지 확인" 단계를 실행한다
+    그러면 단계는 실패한다
+
+    예:
+      | API      |
+      | compare  |
+      | contents |
+
+  시나리오: 릴리스 워크플로 말고는 저장소 내용을 읽기만 한다
+    main 보호 규칙의 우회 목록에 GitHub Actions 를 넣으면 쓰기 권한 토큰을 받는 워크플로는 모두 main 에 바로 푸시할 수 있으므로,
+    다른 워크플로는 쓰기 권한을 받지 않게 contents: read 를 명시한다.
+    그러면 release.yml 말고 모든 워크플로는 맨 위 권한이 contents: read 이고 작업별로 쓰기 권한을 받지 않는다
+
   시나리오: manifest.json 은 version 값만 바뀐다
     조건 들여쓰기가 있는 manifest.json 의 version 이 "2.3.1" 이다
     만일 "manifest.json 버전 수정" 단계를 새 버전 "2.3.2" 로 실행한다

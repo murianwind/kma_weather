@@ -1,12 +1,16 @@
 """BDD: 릴리스 워크플로 — features/release_workflow.feature (실제 release.yml 단계를 가짜 gh 로 실행)"""
 import json
 import shlex
+from pathlib import Path
+
+import yaml
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from testkit.workflow_steps import (
     MANIFEST_PATH,
+    RELEASE_WORKFLOW,
     read_outputs,
     release_step,
     release_steps,
@@ -76,6 +80,18 @@ def current_manifest(world, comparison):
     world["gh"] = gh_dispatch([
         (f"/compare/{PREV_TAG}...{RUN_SHA}", respond_json(world["compare"])),
         (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", respond_json(PREV_MANIFEST)),
+    ])
+
+
+@given(parsers.parse('"{api}" API 가 실패한다'))
+def api_fails(world, api):
+    world["env"]["PREV_TAG"] = PREV_TAG
+    write_manifest(world["dir"], json.dumps({**PREV_MANIFEST, "version": "2.3.2"}))
+    compare = "exit 1" if api == "compare" else respond_json(world["compare"])
+    contents = "exit 1" if api == "contents" else respond_json(PREV_MANIFEST)
+    world["gh"] = gh_dispatch([
+        (f"/compare/{PREV_TAG}...{RUN_SHA}", compare),
+        (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", contents),
     ])
 
 
@@ -152,13 +168,27 @@ def release_targets_version_commit():
 @then(parsers.parse("단계는 {outcome}"))
 def step_outcome(world, outcome):
     result = world["result"]
-    if outcome == "계속한다":
+    if outcome == "실패한다":
+        assert result.returncode != 0, result.stdout
+    elif outcome == "계속한다":
         assert result.returncode == 0, result.stderr
         assert "::error::" not in result.stdout
     else:
         assert outcome == "멈춘다", outcome
         assert result.returncode == 1, result.stderr
         assert "::error::" in result.stdout
+
+
+@then("release.yml 말고 모든 워크플로는 맨 위 권한이 contents: read 이고 작업별로 쓰기 권한을 받지 않는다")
+def other_workflows_read_only():
+    others = [p for p in sorted(Path(RELEASE_WORKFLOW).parent.glob("*.y*ml")) if p != RELEASE_WORKFLOW]
+    assert others, "다른 워크플로가 없다"
+    for path in others:
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert workflow.get("permissions") == {"contents": "read"}, path.name
+        for name, job in workflow["jobs"].items():
+            granted = job.get("permissions") or {}
+            assert "write" not in (granted.values() if isinstance(granted, dict) else [granted]), f"{path.name}:{name}"
 
 
 @then(parsers.parse('manifest.json 은 version 값만 "{version}" 로 바뀐다'))

@@ -10,6 +10,10 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# 저장소 내용 읽기만 한다. main 보호 규칙의 우회 목록에 GitHub Actions 가 있어도 이 워크플로는 main 에 쓸 수 없다.
+permissions:
+  contents: read
+
 concurrency:
   group: pytest-${{ github.ref }}
   cancel-in-progress: true

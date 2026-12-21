@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main ]
 
+# 저장소 내용 읽기만 한다. main 보호 규칙의 우회 목록에 GitHub Actions 가 있어도 이 워크플로는 main 에 쓸 수 없다.
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
