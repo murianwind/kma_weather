@@ -1,5 +1,7 @@
 """BDD: 옵션 변경 반영 — features/options_apply.feature (실제 Home Assistant, 코루틴은 run_on 으로 실행)"""
+from datetime import datetime
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -66,6 +68,13 @@ def integration(hass, kma_api_mock_factory, world, entity, prefix):
 @given("Home Assistant 가 시작하는 중이다")
 def hass_starting(hass):
     hass.set_state(CoreState.starting)
+
+
+@given(parsers.parse('"{entity}" 위치에 오늘 최저 {low:d}도, 최고 {high:d}도가 저장되어 있다'))
+def stored_daily_temps(hass_storage, entity, low, high):
+    key = f"{DOMAIN}_{entity.replace('.', '_')}_daily_temp"
+    today = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y%m%d")
+    hass_storage[key] = {"version": 1, "key": key, "data": {"date": today, "min": low, "max": high}}
 
 
 @given("다음 첫 갱신은 한 번 실패한다")
@@ -179,6 +188,22 @@ def pause_zones_not_applied(hass, world):
 def reloaded_times(world, count):
     distinct = {id(c) for c in world["coordinators"]}
     assert len(world["coordinators"]) == count + 1 and len(distinct) == count + 1
+
+
+def daily_temps(hass, world):
+    coordinator = hass.data[DOMAIN][world["entry"].entry_id]
+    return coordinator._daily_min_temp, coordinator._daily_max_temp
+
+
+@then("코디네이터의 오늘 최저·최고 기온은 저장값이 아니다")
+def temps_not_restored(hass, world):
+    low, high = daily_temps(hass, world)
+    assert low != -30 and high != 50
+
+
+@then(parsers.parse("코디네이터의 오늘 최저·최고 기온은 {low:d}도, {high:d}도이다"))
+def temps_restored(hass, world, low, high):
+    assert daily_temps(hass, world) == (low, high)
 
 
 @then("항목은 다시 시도를 기다린다")
