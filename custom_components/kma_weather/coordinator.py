@@ -74,11 +74,12 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self._init_skyfield(hass)
 
         # 저장소 키: 승인 API 목록은 API 키에 딸린 것이라 처음 설정한 위치 엔티티 기준으로 이어 쓰고,
-        # 위치에 딸린 일 기온·측정소·중기예보는 지금 쓰는 위치 엔티티 기준으로 따로 쓴다(옵션으로 위치를 바꾸면 새로 시작).
-        # 옵션으로 위치를 바꾸지 않았으면 두 키는 같다.
+        # 위치에 딸린 일 기온·측정소·중기예보는 지금 쓰는 위치 엔티티(location_entity) 기준으로 따로 쓴다.
+        # 옵션으로 위치를 바꾸지 않았으면 두 키는 같다(이전 버전과 같은 키). 위치를 바꾸면 그 위치의 저장본으로 새로 시작하고,
+        # 이전 위치의 저장본은 남겨 두었다가 되돌리면 다시 쓴다(일 기온은 같은 날짜, 중기예보는 3일 이내일 때만 복구).
         entry_key = _store_key(entry, entry.data.get(CONF_LOCATION_ENTITY, "default_location"))
-        location_key = _store_key(entry, entry.options.get(CONF_LOCATION_ENTITY)
-                                  or entry.data.get(CONF_LOCATION_ENTITY, "default_location"))
+        location_changed = location_entity(entry) != (entry.data.get(CONF_LOCATION_ENTITY) or "")
+        location_key = _store_key(entry, location_entity(entry)) if location_changed else entry_key
         self._store = Store(hass, version=1, key=f"{DOMAIN}_{location_key}_daily_temp")
         self._store_loaded = False
 

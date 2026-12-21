@@ -7,7 +7,9 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CoreState
+from homeassistant.exceptions import ConfigEntryNotReady
 
 from custom_components.kma_weather import coordinator as coordinator_module
 from custom_components.kma_weather.const import DOMAIN, location_entity
@@ -66,6 +68,20 @@ def hass_starting(hass):
     hass.set_state(CoreState.starting)
 
 
+@given("다음 첫 갱신은 한 번 실패한다")
+def first_refresh_fails_once(world, monkeypatch):
+    original = KMAWeatherUpdateCoordinator.async_config_entry_first_refresh
+    calls = {"n": 0}
+
+    async def flaky(self):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConfigEntryNotReady("테스트: 첫 갱신 실패")
+        return await original(self)
+
+    monkeypatch.setattr(KMAWeatherUpdateCoordinator, "async_config_entry_first_refresh", flaky)
+
+
 @given(parsers.parse('옵션에서 pause_zones 를 "{zone}" 로 저장했다'))
 def saved_pause_zones(hass, world, zone):
     save_pause_zones(hass, world, zone)
@@ -97,6 +113,11 @@ def save_options(hass, world, user_input):
         return await hass.config_entries.options.async_configure(opened["flow_id"], user_input)
     settle(hass, go())
     world["coordinators"].append(hass.data[DOMAIN].get(world["entry"].entry_id))
+
+
+@when("다시 시도한다")
+def retry(hass, world):
+    settle(hass, hass.config_entries.async_reload(world["entry"].entry_id))
 
 
 @when("코디네이터를 만든다")
@@ -158,6 +179,11 @@ def pause_zones_not_applied(hass, world):
 def reloaded_times(world, count):
     distinct = {id(c) for c in world["coordinators"]}
     assert len(world["coordinators"]) == count + 1 and len(distinct) == count + 1
+
+
+@then("항목은 다시 시도를 기다린다")
+def setup_retry(world):
+    assert world["entry"].state is ConfigEntryState.SETUP_RETRY
 
 
 @then(parsers.parse("옵션 변경 감지는 {count:d}개이다"))
