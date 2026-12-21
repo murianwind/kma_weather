@@ -8,8 +8,10 @@ name: Release
 #   아무것도 바꾸지 않고 멈춘다. (워크플로가 만든 버전 커밋에는 CI 가 따로 돌지 않으므로, 검사는 버전을 올리기 전 커밋으로 확인한다)
 # - 버전 커밋은 실행한 커밋 위에 만들고, 릴리스(태그)를 그 커밋에 만든 뒤 마지막에 main 을 빨리 감기로만 옮긴다.
 #   릴리스가 실패하면 main 은 그대로라 다시 실행하면 된다. 실행 중에 main 이 바뀌었으면 릴리스 전에 멈춘다.
-# - main 은 보호 규칙(Protect main branch)으로 PR 이 필요하다. main 을 옮기려면 그 규칙의 우회 목록(Bypass list)에
-#   GitHub Actions 앱이 있어야 한다. 없으면 릴리스는 만들어지고 마지막 단계가 실패하며, 이때는 버전 PR 을 머지한다.
+# - main 은 보호 규칙(Protect main branch)으로 PR 이 필요하고, 우회할 수 있는 것은 저장소 관리자뿐이다.
+#   그래서 main 옮기기만 관리자의 fine-grained 토큰(이 저장소만, Contents: Read and write)을 저장소 시크릿
+#   RELEASE_TOKEN 으로 받아 쓴다. 나머지 단계는 워크플로 기본 토큰을 쓴다.
+#   시크릿이 없거나 토큰을 쓸 수 없으면(만료 등) 아무것도 바꾸기 전에 첫 단계에서 멈춘다.
 # - 릴리스 노트를 비우면 지난 릴리스 이후 머지된 PR 목록으로 자동 작성한다.
 on:
   workflow_dispatch:
@@ -60,6 +62,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: 릴리스 토큰 확인
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_TOKEN_SET: ${{ secrets.RELEASE_TOKEN != '' }}
+        run: |
+          # 마지막 단계(main 옮기기)에 쓸 토큰을 미리 확인한다. 여기서 멈추면 아무것도 바뀌지 않는다.
+          if [ "$RELEASE_TOKEN_SET" != "true" ]; then
+            echo "::error::저장소 시크릿 RELEASE_TOKEN 이 없습니다. 관리자 계정으로 이 저장소만 고른 fine-grained 토큰(Contents: Read and write)을 만들어 Settings > Secrets and variables > Actions 에 RELEASE_TOKEN 으로 등록하세요."
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY" --jq '.full_name' > /dev/null; then
+            echo "::error::RELEASE_TOKEN 으로 이 저장소를 읽지 못했습니다. 토큰이 만료됐거나 이 저장소가 빠져 있으면 새로 만들어 시크릿을 바꾸세요."
+            exit 1
+          fi
 
       - name: 새 버전 정하기
         id: version
@@ -236,13 +253,13 @@ jobs:
 
       - name: main을 버전 커밋으로 옮기기
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}   # 보호 규칙을 우회할 수 있는 관리자의 토큰
           TARGET: ${{ steps.commit.outputs.sha }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           # force=false: 그 사이 main 이 바뀌었으면 빨리 감기가 안 되어 실패하고, 덮어쓰지 않는다.
           if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$TARGET" -F force=false > /dev/null; then
-            echo "릴리스 $TAG 는 만들어졌지만 manifest.json 버전 커밋을 main 에 올리지 못했습니다(main 변경, 보호 규칙의 우회 목록에 GitHub Actions 없음, API 오류 등). 위 로그를 확인하세요."
+            echo "릴리스 $TAG 는 만들어졌지만 manifest.json 버전 커밋을 main 에 올리지 못했습니다(main 변경, RELEASE_TOKEN 권한 부족·만료, API 오류 등). 위 로그를 확인하세요."
             echo "::error::manifest.json 버전을 ${TAG#v} 로 올리는 PR 을 머지하세요."
             exit 1
           fi

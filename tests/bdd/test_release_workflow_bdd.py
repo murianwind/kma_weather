@@ -55,6 +55,14 @@ def respond_json(value):
 
 
 # ── 조건 (Given) ─────────────────────────────────────────────────────────────
+@given(parsers.parse("시크릿 RELEASE_TOKEN 이 {state}"))
+def release_token(world, state):
+    # Actions 는 ${{ secrets.RELEASE_TOKEN != '' }} 를 "true"/"false" 로 바꿔 넣는다
+    world["env"]["RELEASE_TOKEN_SET"] = "false" if state == "없다" else "true"
+    repo = "exit 1" if state == "만료됐다" else respond_json({"full_name": "Murianwind/kma_weather"})
+    world["gh"] = gh_dispatch([("repos/Murianwind/kma_weather", repo)])
+
+
 @given("지난 릴리스가 없다")
 def no_previous_release(world):
     world["env"]["PREV_TAG"] = ""
@@ -165,18 +173,40 @@ def release_targets_version_commit():
     assert '--target "$TARGET"' in step["run"]
 
 
-@then(parsers.parse("단계는 {outcome}"))
+@then(parsers.re("단계는 (?P<outcome>계속한다|멈춘다)$"))
 def step_outcome(world, outcome):
     result = world["result"]
-    if outcome == "실패한다":
-        assert result.returncode != 0, result.stdout
-    elif outcome == "계속한다":
+    if outcome == "계속한다":
         assert result.returncode == 0, result.stderr
         assert "::error::" not in result.stdout
     else:
         assert outcome == "멈춘다", outcome
         assert result.returncode == 1, result.stderr
         assert "::error::" in result.stdout
+
+
+@then(parsers.parse("안내에 RELEASE_TOKEN 이 {shown}"))
+def token_hint(world, shown):
+    assert ("RELEASE_TOKEN" in world["result"].stdout) == (shown == "나온다"), world["result"].stdout
+
+
+@then(parsers.parse('시크릿 RELEASE_TOKEN 은 "{first}" 과 "{second}" 단계에서만 쓴다'))
+def token_used_only_in(first, second):
+    using = [step.get("name") for step in release_steps() if "secrets.RELEASE_TOKEN" in json.dumps(step, ensure_ascii=False)]
+    assert using == [first, second]
+    assert "secrets.RELEASE_TOKEN" not in json.dumps(release_workflow().get("env", {}))
+
+
+@then(parsers.parse('"{name}" 단계의 GH_TOKEN 은 RELEASE_TOKEN 이다'))
+def step_uses_release_token(name):
+    assert release_step(name)["env"]["GH_TOKEN"] == "${{ secrets.RELEASE_TOKEN }}"
+
+
+@then(parsers.parse('단계는 "{api}" API 를 부른 뒤 실패한다'))
+def fails_after_api(world, api):
+    assert world["result"].returncode != 0, world["result"].stdout
+    calls = (world["dir"] / "gh-calls.log").read_text(encoding="utf-8").splitlines()
+    assert f"/{api}/" in calls[-1], calls  # 실패한 API 가 마지막 호출이어야 한다(앞 단계에서 잘못 멈추지 않음)
 
 
 @then("release.yml 말고 모든 워크플로는 맨 위 권한이 contents: read 이고 작업별로 쓰기 권한을 받지 않는다")
