@@ -57,11 +57,32 @@ def test_pytest_workflow_python_is_new_enough():
     assert all(python_major_minor(v) >= MIN_TEST_PYTHON for v in versions), versions
 
 
+def install_commands(workflow):
+    """워크플로 run 단계들에서 주석을 뺀 pip install 명령 줄."""
+    commands = []
+    for job in workflow["jobs"].values():
+        for step in job.get("steps", []):
+            for raw in str(step.get("run", "")).splitlines():
+                line = raw.split("#", 1)[0].strip()
+                if line.startswith("pip install"):
+                    commands.append(line)
+    return commands
+
+
 def test_pytest_workflow_installs_from_requirements_file():
     """설치 목록을 워크플로에 따로 적으면 requirements.txt와 어긋나므로, 워크플로는 이 파일로 설치한다."""
-    workflow = PYTEST_WORKFLOW.read_text(encoding="utf-8")
-    assert "-r requirements.txt" in workflow
-    assert "pytest-homeassistant-custom-component" not in workflow
+    commands = install_commands(yaml.safe_load(PYTEST_WORKFLOW.read_text(encoding="utf-8")))
+    assert any("-r requirements.txt" in command for command in commands), commands
+    assert not any("pytest-homeassistant-custom-component" in command for command in commands), commands
+
+
+def test_install_commands_ignore_comments_and_other_steps():
+    workflow = {"jobs": {"test": {"steps": [
+        {"run": "# pip install -r requirements.txt\necho hi"},
+        {"uses": "actions/checkout@v4"},
+        {"run": "python -m pip install --upgrade pip\npip install -r requirements.txt $REQ_LIST  # 함께 설치"},
+    ]}}}
+    assert install_commands(workflow) == ["pip install -r requirements.txt $REQ_LIST"]
 
 
 @pytest.mark.parametrize(("lines", "expected"), [

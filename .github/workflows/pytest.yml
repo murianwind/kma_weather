@@ -37,7 +37,10 @@ jobs:
         # 따로 설치하면 뒤 설치가 앞 설치(homeassistant가 고정한 aiohttp 등)를 말없이 바꿀 수 있다.
         run: |
           python -m pip install --upgrade pip
-          REQ_LIST=$(jq -r '.requirements[]?' custom_components/kma_weather/manifest.json)
+          REQ_LIST=""
+          if [ -f custom_components/kma_weather/manifest.json ]; then
+            REQ_LIST=$(jq -r '.requirements[]?' custom_components/kma_weather/manifest.json)
+          fi
           pip install -r requirements.txt $REQ_LIST
 
       - name: Download skyfield ephemeris (de440s.bsp)

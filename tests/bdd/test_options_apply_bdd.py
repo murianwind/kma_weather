@@ -112,8 +112,6 @@ def entry_values(world, data, options):
     world["entry"] = SimpleNamespace(
         data={} if data_value is None else {"location_entity": data_value},
         options={} if options_value is None else {"location_entity": options_value},
-        # 코디네이터가 항목을 해제할 때 멈추도록 등록한다(DataUpdateCoordinator의 config_entry 처리)
-        async_on_unload=lambda _func: None,
     )
 
 

@@ -40,7 +40,7 @@ def _store_key(entry, target_entity: str) -> str:
 
 class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterMixin, DataUpdateCoordinator):
     def __init__(self, hass, entry):
-        super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=None)
+        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=None)
         self.entry = entry
         self.api = KMAWeatherAPI(
             session=async_get_clientsession(hass),

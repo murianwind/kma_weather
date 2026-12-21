@@ -43,6 +43,31 @@ def shared_skyfield_cache(monkeypatch):
     monkeypatch.setattr("custom_components.kma_weather.astronomy.skyfield_data_dir", lambda hass: CACHE_DIR)
 
 @pytest.fixture(autouse=True)
+def frame_helper_for_fake_hass():
+    """가짜(MagicMock) hass로 코디네이터를 만드는 테스트에도 HA의 frame 도우미를 준비한다.
+
+    HA 2026.12의 DataUpdateCoordinator는 config_entry를 넘기지 않으면 frame.report_usage 를
+    부르는데, frame 도우미는 실제 hass fixture가 있을 때만 준비된다. 실제 HA에서는 늘 준비돼
+    있고 커스텀 통합은 무시(IGNORE)로 처리되므로, 테스트에서도 준비된 상태를 흉내 낸다.
+    (config_entry 인자는 HA 2024.11에 생겨, hacs.json의 최소 버전 2024.1.0을 지키려고 넘기지 않는다.)
+    """
+    import threading
+    from unittest.mock import MagicMock
+    from homeassistant.helpers import frame
+
+    if frame._hass.hass is not None:  # 실제 hass fixture가 이미 준비했다
+        yield
+        return
+    fake = MagicMock()
+    fake.loop_thread_id = threading.get_ident()  # 이벤트 루프 스레드에서 부른 것으로 처리
+    frame._hass.hass = fake
+    try:
+        yield
+    finally:
+        frame._hass.hass = None
+
+
+@pytest.fixture(autouse=True)
 def no_real_airkorea_station_discovery(monkeypatch):
     """_discover_airkorea_station_code는 실제 airkorea.or.kr에 라이브 네트워크
     요청을 보낸다 — 유닛 테스트가 실제 사이트 가용성에 의존하지 않도록
