@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kma_weather.api_kma import KMAWeatherAPI, KOR_TO_CONDITION
 from custom_components.kma_weather.const import DOMAIN

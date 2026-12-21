@@ -25,26 +25,23 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y jq
 
       - name: Install Python dependencies
+        # 테스트 의존성(requirements.txt)과 통합의 런타임 의존성(manifest.json)을 pip 한 번에 설치한다.
+        # 따로 설치하면 뒤 설치가 앞 설치(homeassistant가 고정한 aiohttp 등)를 말없이 바꿀 수 있다.
         run: |
           python -m pip install --upgrade pip
-          pip install pytest pytest-asyncio pytest-freezegun \
-                      pytest-homeassistant-custom-component \
-                      coverage pytest-cov \
-                      pytest-bdd pyyaml allpairspy
-
+          REQ_LIST=""
           if [ -f custom_components/kma_weather/manifest.json ]; then
             REQ_LIST=$(jq -r '.requirements[]?' custom_components/kma_weather/manifest.json)
-            if [ -n "$REQ_LIST" ]; then
-              pip install $REQ_LIST
-            fi
           fi
+          pip install -r requirements.txt $REQ_LIST
 
       - name: Download skyfield ephemeris (de440s.bsp)
         run: |

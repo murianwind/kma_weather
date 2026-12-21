@@ -1,8 +1,9 @@
 import pytest
+from contextlib import contextmanager
 from unittest.mock import patch
 from datetime import timedelta
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 # fast_sleep 등이 patch 대상 경로(custom_components.kma_weather.*)를 해석하려면
 # 모듈이 먼저 import되어 있어야 한다. 테스트 파일 하나만 단독 실행해도 동작하도록 미리 import.
@@ -42,10 +43,44 @@ def shared_skyfield_cache(monkeypatch):
     from testkit.astro import CACHE_DIR
     monkeypatch.setattr("custom_components.kma_weather.astronomy.skyfield_data_dir", lambda hass: CACHE_DIR)
 
+@contextmanager
+def fake_frame_helper():
+    """가짜(MagicMock) hass로 코디네이터를 만드는 테스트에도 HA의 frame 도우미를 준비한다.
+
+    HA 2026.12의 DataUpdateCoordinator는 config_entry를 넘기지 않으면 frame.report_usage 를
+    부르는데, frame 도우미는 실제 hass fixture가 있을 때만 준비된다. 실제 HA에서는 늘 준비돼
+    있고 커스텀 통합은 무시(IGNORE)로 처리되므로, 테스트에서도 준비된 상태를 흉내 낸다.
+    (config_entry 인자는 HA 2024.11에 생겨, hacs.json의 최소 버전 2024.1.0을 지키려고 넘기지 않는다.)
+    준비는 공개 함수 frame.async_setup 으로 하고, 준비 여부 확인과 되돌리기만 내부 상태를 본다.
+    이미 준비돼 있으면 건드리지 않고 끝날 때도 그대로 둔다.
+    실제 hass fixture는 나중에 스스로 frame.async_setup(hass)를 불러 이 가짜를 덮어쓴다.
+    """
+    import threading
+    from unittest.mock import MagicMock
+    from homeassistant.helpers import frame
+
+    state = getattr(frame, "_hass", None)
+    assert state is not None and hasattr(state, "hass"), (
+        "homeassistant.helpers.frame 의 내부 구조(_hass.hass)가 바뀌었다: 이 도우미를 새 구조에 맞춰 고친다"
+    )
+    if state.hass is not None:  # 이미 누군가 준비했다
+        yield
+        return
+    fake = MagicMock()
+    fake.loop_thread_id = threading.get_ident()  # 이벤트 루프 스레드에서 부른 것으로 처리
+    frame.async_setup(fake)
+    try:
+        yield
+    finally:
+        state.hass = None
+
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    yield
+def frame_helper_for_fake_hass():
+    """모든 테스트에 fake_frame_helper 를 적용한다."""
+    with fake_frame_helper():
+        yield
+
 
 @pytest.fixture(autouse=True)
 def no_real_airkorea_station_discovery(monkeypatch):
@@ -169,15 +204,18 @@ def kma_api_mock_factory():
     [해결]
     KMAWeatherUpdateCoordinator.__init__ 를 감싸서
     실제 __init__ 실행 후 api._approved_apis 를 직접 주입한다.
-    patch.object 를 사용하므로 patch.stopall() 과 별도로 정리한다.
+    이 fixture가 시작한 패치만 골라 정리한다. patch.stopall() 은 pytest-homeassistant가
+    세션 동안 켜 둔 패치(zeroconf 리졸버 가짜 등)까지 꺼서 뒤 테스트가 실제 소켓을 열게 한다.
     """
     _obj_patchers: list = []
 
     def _create_mock(scenario_name: str):
         # ── fetch_data 패치 ────────────────────────────────────────────────
-        mock_fetch = patch(
+        fetch_patcher = patch(
             "custom_components.kma_weather.api_kma.KMAWeatherAPI.fetch_data"
-        ).start()
+        )
+        mock_fetch = fetch_patcher.start()
+        _obj_patchers.append(fetch_patcher)
 
         if scenario_name == "error":
             mock_fetch.side_effect = Exception("API Error")
@@ -209,10 +247,9 @@ def kma_api_mock_factory():
 
     yield _create_mock
 
-    # 정리: object 패치는 patch.stopall() 대상이 아니므로 별도 처리
-    for p in _obj_patchers:
+    # 정리: 이 fixture가 시작한 패치만 시작한 반대 순서로 멈춘다
+    for p in reversed(_obj_patchers):
         try:
             p.stop()
         except RuntimeError:
             pass
-    patch.stopall()

@@ -1,0 +1,8 @@
+# CI 테스트 의존성(requirements.txt) 규칙: CI는 상한 없이 늘 최신 Home Assistant로 테스트한다.
+# 기법: 동등분할 — 패키지마다 규칙 하나. 하한만=">=" 하한만 있고 상한·고정 없음, 버전없음=이름만(HA나 테스트 도구가 고정한 버전을 받음), 없음=목록에 없어야 함
+id,패키지,규칙
+CR01,pytest-homeassistant,하한만
+CR02,pytest-homeassistant-custom-component,없음
+CR03,pytest-freezegun,없음
+CR04,freezegun,버전없음
+CR05,pyyaml,버전없음
