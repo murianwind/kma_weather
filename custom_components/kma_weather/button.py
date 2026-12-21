@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from homeassistant.components.button import ButtonEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, CONF_PREFIX, CONF_LOCATION_ENTITY
+from .const import DOMAIN, CONF_PREFIX, location_entity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -13,8 +13,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
     
     # 설정된 위치 엔티티가 device_tracker(모바일 기기 등)인 경우에만 버튼 생성
-    location_entity = entry.data.get(CONF_LOCATION_ENTITY)
-    if location_entity and location_entity.startswith("device_tracker."):
+    if location_entity(entry).startswith("device_tracker."):
         async_add_entities([KMAUpdateButton(coordinator, entry)])
 
 class KMAUpdateButton(CoordinatorEntity, ButtonEntity):
