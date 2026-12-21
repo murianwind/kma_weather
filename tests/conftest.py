@@ -1,4 +1,5 @@
 import pytest
+from contextlib import contextmanager
 from unittest.mock import patch
 from datetime import timedelta
 from homeassistant.util import dt as dt_util
@@ -42,8 +43,8 @@ def shared_skyfield_cache(monkeypatch):
     from testkit.astro import CACHE_DIR
     monkeypatch.setattr("custom_components.kma_weather.astronomy.skyfield_data_dir", lambda hass: CACHE_DIR)
 
-@pytest.fixture(autouse=True)
-def frame_helper_for_fake_hass():
+@contextmanager
+def fake_frame_helper():
     """가짜(MagicMock) hass로 코디네이터를 만드는 테스트에도 HA의 frame 도우미를 준비한다.
 
     HA 2026.12의 DataUpdateCoordinator는 config_entry를 넘기지 않으면 frame.report_usage 를
@@ -51,6 +52,7 @@ def frame_helper_for_fake_hass():
     있고 커스텀 통합은 무시(IGNORE)로 처리되므로, 테스트에서도 준비된 상태를 흉내 낸다.
     (config_entry 인자는 HA 2024.11에 생겨, hacs.json의 최소 버전 2024.1.0을 지키려고 넘기지 않는다.)
     준비는 공개 함수 frame.async_setup 으로 하고, 준비 여부 확인과 되돌리기만 내부 상태를 본다.
+    이미 준비돼 있으면 건드리지 않고 끝날 때도 그대로 둔다.
     실제 hass fixture는 나중에 스스로 frame.async_setup(hass)를 불러 이 가짜를 덮어쓴다.
     """
     import threading
@@ -59,7 +61,7 @@ def frame_helper_for_fake_hass():
 
     state = getattr(frame, "_hass", None)
     assert state is not None and hasattr(state, "hass"), (
-        "homeassistant.helpers.frame 의 내부 구조(_hass.hass)가 바뀌었다: 이 fixture를 새 구조에 맞춰 고친다"
+        "homeassistant.helpers.frame 의 내부 구조(_hass.hass)가 바뀌었다: 이 도우미를 새 구조에 맞춰 고친다"
     )
     if state.hass is not None:  # 이미 누군가 준비했다
         yield
@@ -71,6 +73,13 @@ def frame_helper_for_fake_hass():
         yield
     finally:
         state.hass = None
+
+
+@pytest.fixture(autouse=True)
+def frame_helper_for_fake_hass():
+    """모든 테스트에 fake_frame_helper 를 적용한다."""
+    with fake_frame_helper():
+        yield
 
 
 @pytest.fixture(autouse=True)
