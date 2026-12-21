@@ -118,7 +118,9 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         )
 
         if self._pause_zones_apply():
-            self._in_pause_zone_state = self._in_pause_zone(*self._resolve_location())
+            # 위치를 찾지 못하면 존 밖으로 둔다. 위치 구독은 만들어 두어 위치가 들어오면 평소처럼 판정한다.
+            lat, lon = self._resolve_location()
+            self._in_pause_zone_state = lat is not None and self._in_pause_zone(lat, lon)
             self._unsub_location = async_track_state_change_event(
                 self.hass, [location_entity(self.entry)], self._handle_location_change
             )

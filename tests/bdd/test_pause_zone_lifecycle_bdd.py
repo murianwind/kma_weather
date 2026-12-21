@@ -46,6 +46,11 @@ def outside(world):
     world.coord._resolve_location.return_value = OUTSIDE
 
 
+@given("기기 위치를 전혀 찾지 못한다")
+def no_location(world):
+    world.coord._resolve_location.return_value = (None, None)
+
+
 @given("코디네이터는 아직 존 안으로 기억하고 있다")
 def remembers_inside(world):
     world.coord._in_pause_zone_state = True
