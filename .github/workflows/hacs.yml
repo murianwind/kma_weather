@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main ]
 
+# 저장소 내용 읽기만 한다(저장소 기본 토큰 권한과 상관없이 쓰기 권한을 받지 않는다).
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
