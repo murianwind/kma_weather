@@ -1,0 +1,81 @@
+"""데이터 드리븐: CI가 늘 최신 Home Assistant로 테스트하는지 — 표 ci_test_requirements.csv 만 고치면 패키지 규칙이 늘어난다."""
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from testkit.tables import read_csv, table_params
+
+ROOT = Path(__file__).resolve().parents[2]
+REQUIREMENTS = ROOT / "requirements.txt"
+PYTEST_WORKFLOW = ROOT / ".github" / "workflows" / "pytest.yml"
+MIN_TEST_PYTHON = (3, 14)  # 공식 pytest-homeassistant가 요구하는 가장 낮은 Python
+PYTHON_VERSION = re.compile(r"^(\d+)\.(\d+)(\.\d+)?$")
+
+
+def find_requirement(name, lines):
+    """요구 줄 목록에서 이름이 name인 줄(주석 제외, [추가 묶음] 표기 허용, 대소문자 무시)을 찾는다."""
+    pattern = re.compile(rf"^{re.escape(name)}(\[[^\]]*\])?\s*([<>=!~].*)?$", re.IGNORECASE)
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        if pattern.match(line):
+            return line
+    return None
+
+
+def python_major_minor(version):
+    """python-version 값("3.14", "3.14.2")을 (주, 부) 버전으로 읽는다."""
+    match = PYTHON_VERSION.match(version)
+    assert match, f"python-version을 숫자 버전으로 읽을 수 없다: {version}"
+    return int(match.group(1)), int(match.group(2))
+
+
+@pytest.mark.parametrize("row", table_params(read_csv("ci_test_requirements.csv"), lambda r: r["패키지"]))
+def test_ci_requirement_follows_rule(row):
+    line = find_requirement(row["패키지"], REQUIREMENTS.read_text(encoding="utf-8").splitlines())
+    rule = row["규칙"]
+    if rule == "없음":
+        assert line is None, line
+    elif rule == "버전없음":
+        assert line is not None and line.lower() == row["패키지"].lower(), line
+    else:
+        assert rule == "하한만", rule
+        assert line is not None and ">=" in line, line
+        assert not re.search(r"<|==|~=", line), f"상한이나 고정이 있다: {line}"
+
+
+def test_pytest_workflow_python_is_new_enough():
+    workflow = yaml.safe_load(PYTEST_WORKFLOW.read_text(encoding="utf-8"))
+    versions = [
+        str(step["with"]["python-version"])
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if "python-version" in step.get("with", {})
+    ]
+    assert versions, "python-version을 정한 단계가 없다"
+    assert all(python_major_minor(v) >= MIN_TEST_PYTHON for v in versions), versions
+
+
+def test_pytest_workflow_installs_from_requirements_file():
+    """설치 목록을 워크플로에 따로 적으면 requirements.txt와 어긋나므로, 워크플로는 이 파일로 설치한다."""
+    workflow = PYTEST_WORKFLOW.read_text(encoding="utf-8")
+    assert "-r requirements.txt" in workflow
+    assert "pytest-homeassistant-custom-component" not in workflow
+
+
+@pytest.mark.parametrize(("lines", "expected"), [
+    (["pytest-homeassistant-custom-component", "pytest-homeassistant[bluetooth]>=2026.12.0  # 주석"],
+     "pytest-homeassistant[bluetooth]>=2026.12.0"),
+    (["PyYAML"], "PyYAML"),
+    (["pytest"], None),
+])
+def test_find_requirement_reads_extras_and_ignores_similar_names(lines, expected):
+    name = "pyyaml" if expected == "PyYAML" else "pytest-homeassistant"
+    assert find_requirement(name, lines) == expected
+
+
+@pytest.mark.parametrize("version", ["${{ matrix.python }}", "3.x"])
+def test_unreadable_python_version_fails_with_clear_message(version):
+    with pytest.raises(AssertionError, match="python-version"):
+        python_major_minor(version)

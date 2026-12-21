@@ -1,9 +1,14 @@
-pytest
-pytest-asyncio
-pytest-freezegun
+# 테스트 의존성. HA 버전은 pytest-homeassistant 버전이 정한다(둘은 같은 번호로 나온다).
+# 하한만 두고 상한은 두지 않아 CI가 늘 최신 HA로 테스트한다.
+# 새 HA가 더 높은 Python을 요구하면 .github/workflows/pytest.yml의 python-version도 올린다.
+# bluetooth 추가 묶음: 플러그인이 모든 테스트에서 블루투스 모듈을 가짜로 바꾸는데,
+# 이 묶음 없이 설치되는 최신 habluetooth에는 그 대상 함수가 없어 테스트가 시작하지 못한다.
+# TODO: pytest-homeassistant가 기본 설치만으로 동작하게 고쳐지면 [bluetooth]를 뺀다.
+pytest-homeassistant[bluetooth]>=2026.12.0
 pytest-cov
-pytest-homeassistant-custom-component
 coverage
 pytest-bdd
-pyyaml
 allpairspy
+# 테스트가 직접 import한다. 버전은 pytest-homeassistant가 고정한 것을 그대로 받는다.
+freezegun
+pyyaml

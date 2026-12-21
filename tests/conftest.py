@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import patch
 from datetime import timedelta
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 # fast_sleep 등이 patch 대상 경로(custom_components.kma_weather.*)를 해석하려면
 # 모듈이 먼저 import되어 있어야 한다. 테스트 파일 하나만 단독 실행해도 동작하도록 미리 import.
@@ -41,11 +41,6 @@ def shared_skyfield_cache(monkeypatch):
     (운영 코드는 테스트 여부를 알지 못한다)"""
     from testkit.astro import CACHE_DIR
     monkeypatch.setattr("custom_components.kma_weather.astronomy.skyfield_data_dir", lambda hass: CACHE_DIR)
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    yield
 
 @pytest.fixture(autouse=True)
 def no_real_airkorea_station_discovery(monkeypatch):
@@ -169,15 +164,18 @@ def kma_api_mock_factory():
     [해결]
     KMAWeatherUpdateCoordinator.__init__ 를 감싸서
     실제 __init__ 실행 후 api._approved_apis 를 직접 주입한다.
-    patch.object 를 사용하므로 patch.stopall() 과 별도로 정리한다.
+    이 fixture가 시작한 패치만 골라 정리한다. patch.stopall() 은 pytest-homeassistant가
+    세션 동안 켜 둔 패치(zeroconf 리졸버 가짜 등)까지 꺼서 뒤 테스트가 실제 소켓을 열게 한다.
     """
     _obj_patchers: list = []
 
     def _create_mock(scenario_name: str):
         # ── fetch_data 패치 ────────────────────────────────────────────────
-        mock_fetch = patch(
+        fetch_patcher = patch(
             "custom_components.kma_weather.api_kma.KMAWeatherAPI.fetch_data"
-        ).start()
+        )
+        mock_fetch = fetch_patcher.start()
+        _obj_patchers.append(fetch_patcher)
 
         if scenario_name == "error":
             mock_fetch.side_effect = Exception("API Error")
@@ -209,10 +207,9 @@ def kma_api_mock_factory():
 
     yield _create_mock
 
-    # 정리: object 패치는 patch.stopall() 대상이 아니므로 별도 처리
-    for p in _obj_patchers:
+    # 정리: 이 fixture가 시작한 패치만 시작한 반대 순서로 멈춘다
+    for p in reversed(_obj_patchers):
         try:
             p.stop()
         except RuntimeError:
             pass
-    patch.stopall()

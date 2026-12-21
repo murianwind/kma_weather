@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kma_weather.__init__ import _handle_get_astronomical_info, _parse_time_str
 from custom_components.kma_weather.const import DOMAIN

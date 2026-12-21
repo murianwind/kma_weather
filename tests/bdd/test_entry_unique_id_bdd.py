@@ -7,7 +7,7 @@ from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_bdd import given, parsers, scenarios, then, when
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kma_weather.const import DOMAIN
 from testkit.aio import run_on
@@ -125,7 +125,7 @@ def entity_and_device_kept(hass, world, entity_id):
     entity = er.async_get(hass).async_get(entity_id)
     device = dr.async_get(hass).async_get(world["device_id"])
     assert entity is not None and entity.config_entry_id == entry_id and entity.device_id == world["device_id"]
-    assert device is not None and entry_id in device.config_entries
+    assert device is not None and device.config_entry_id == entry_id
 
 
 @then(parsers.parse('"{reason}" 사유로 중단된다'))

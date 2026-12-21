@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kma_weather.const import DOMAIN
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
