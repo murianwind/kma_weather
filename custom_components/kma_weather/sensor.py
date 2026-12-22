@@ -13,7 +13,7 @@ except ImportError:
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.core import callback
 from datetime import date
-from .const import DOMAIN, CONF_PREFIX, CONF_EXPIRE_DATE
+from .const import DOMAIN, CONF_EXPIRE_DATE, entity_prefix
 from .api_kma import KMAWeatherAPI
 
 _LOGGER = logging.getLogger(__name__)
@@ -109,7 +109,7 @@ def _eligible_sensor_types(coordinator) -> list[str]:
 async def async_setup_entry(hass, entry, async_add_entities):
     """센서 엔티티 등록 (승인된 API 기준 동적 등록)"""
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    prefix = entry.options.get(CONF_PREFIX, entry.data.get(CONF_PREFIX, "kma"))
+    prefix = entity_prefix(entry)
 
     if not hasattr(coordinator, "_registered_sensor_types"):
         coordinator._registered_sensor_types = set()

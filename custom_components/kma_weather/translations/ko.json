@@ -2,11 +2,11 @@
   "config": {
     "step": {
       "user": {
-        "description": "아래 6개 항목을 공공데이터포털에서 신청하고 **일반 인증키(Encoding)**를 준비하세요.\n\n1. [기상청 단기예보 조회서비스](https://www.data.go.kr/data/15084084/openapi.do)\n2. [기상청 중기예보 조회서비스](https://www.data.go.kr/data/15059468/openapi.do)\n3. [에어코리아 대기오염정보](https://www.data.go.kr/data/15073861/openapi.do)\n4. [한국환경공단 에어코리아 측정소정보](https://www.data.go.kr/data/15073877/openapi.do)\n5. [기상특보 조회서비스](https://www.data.go.kr/data/15000415/openapi.do)\n6. [꽃가루농도위험지수 조회서비스](https://www.data.go.kr/data/15085289/openapi.do)",
+        "description": "아래 7개 항목을 공공데이터포털에서 신청하고 **일반 인증키(Encoding)**를 준비하세요.\n\n1. [기상청 단기예보 조회서비스](https://www.data.go.kr/data/15084084/openapi.do)\n2. [기상청 중기예보 조회서비스](https://www.data.go.kr/data/15059468/openapi.do)\n3. [에어코리아 대기오염정보](https://www.data.go.kr/data/15073861/openapi.do)\n4. [한국환경공단 에어코리아 측정소정보](https://www.data.go.kr/data/15073877/openapi.do)\n5. [기상특보 조회서비스](https://www.data.go.kr/data/15000415/openapi.do)\n6. [꽃가루농도위험지수 조회서비스](https://www.data.go.kr/data/15085289/openapi.do)\n7. [기상청 생활기상지수 조회서비스(자외선지수)](https://www.data.go.kr/data/15085288/openapi.do)",
         "data": {
           "api_key": "공공데이터포털 일반 인증키(Encoding)",
           "location_entity": "위치 엔티티",
-          "prefix": "엔티티 접두사 (예: kma)",
+          "prefix": "엔티티 접두사 (영문 소문자·숫자·밑줄, 예: kma)",
           "apply_date": "API 신청일 (YYYY-MM-DD)",
           "expire_date": "API 만료예정일 (YYYY-MM-DD)"
         }
@@ -17,16 +17,22 @@
       "api_quota_exceeded": "일일 요청 한도를 초과했습니다. 내일 다시 시도해주세요.",
       "api_access_denied": "서비스 접근이 거부되었습니다. API 키 권한을 확인해주세요.",
       "api_error": "API 오류가 발생했습니다. 잠시 후 다시 시도해주세요.",
-      "cannot_connect": "API 서버에 연결할 수 없습니다. 네트워크를 확인해주세요."
+      "cannot_connect": "API 서버에 연결할 수 없습니다. 네트워크를 확인해주세요.",
+      "invalid_prefix": "접두사는 영문 소문자·숫자·밑줄(_)만 쓸 수 있고, 밑줄로 시작하거나 끝날 수 없습니다. (예: kma, home_2)"
     },
-    "options": {
-      "step": {
-        "init": {
-          "description": "API 인증키 만료일을 관리합니다.",
-          "data": {
-            "apply_date": "API 신청일 (YYYY-MM-DD)",
-            "expire_date": "API 만료예정일 (YYYY-MM-DD)"
-          }
+    "abort": {
+      "already_configured": "같은 API 키와 접두사로 이미 등록된 항목이 있습니다."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "위치 엔티티, API 인증키 만료일, 업데이트를 멈출 구역을 관리합니다.",
+        "data": {
+          "location_entity": "위치 엔티티",
+          "apply_date": "API 신청일 (YYYY-MM-DD)",
+          "expire_date": "API 만료예정일 (YYYY-MM-DD)",
+          "pause_zones": "업데이트를 멈출 구역 (모바일 기기가 이 구역 안에 있으면 자동 업데이트를 쉼)"
         }
       }
     }

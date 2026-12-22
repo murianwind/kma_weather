@@ -2,6 +2,8 @@
 import hashlib
 import math
 
+from homeassistant.util import slugify
+
 DOMAIN = "kma_weather"
 
 CONF_API_KEY = "api_key"
@@ -21,6 +23,20 @@ def location_entity(entry) -> str:
     위치를 "없음"(HA 기본 위치)으로 바꾸려면 항목을 다시 추가한다.
     """
     return entry.options.get(CONF_LOCATION_ENTITY) or entry.data.get(CONF_LOCATION_ENTITY) or ""
+
+
+def entity_prefix(entry) -> str:
+    """엔티티 ID 접두어: 센서·버튼·날씨가 모두 이 규칙(slugify)을 쓴다.
+
+    새 항목은 설정 화면에서 slugify 결과와 같은 값(소문자·숫자·밑줄)만 받는다. 예전에 대문자·공백·한글로
+    만든 항목도 올바른 엔티티 ID 가 되도록 여기서 한 번 더 바꾼다 (이미 올바른 값은 그대로다).
+    """
+    return slugify(entry.options.get(CONF_PREFIX) or entry.data.get(CONF_PREFIX) or "kma")
+
+
+def is_valid_prefix(prefix: str) -> bool:
+    """설정 화면에서 받는 접두어인지: slugify 해도 그대로인 값(소문자·숫자·밑줄, 밑줄로 시작·끝 없음)."""
+    return bool(prefix) and slugify(prefix) == prefix
 
 
 def entry_unique_id(api_key: str, prefix: str) -> str:
