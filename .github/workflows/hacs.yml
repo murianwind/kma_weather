@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: HACS Action
         # 변하는 main 대신 검증한 커밋으로 고정한다 (릴리스가 이 검사를 필수 조건으로 쓴다). 갱신은 Dependabot 이 PR 로 올린다.
