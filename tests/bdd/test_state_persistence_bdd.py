@@ -102,6 +102,14 @@ def stored_station(coord, name, lat, lon):
     coord._station_store.async_load.return_value = {"station": name, "lat": lat, "lon": lon}
 
 
+@given(parsers.parse('저장소에 측정소 "{name}", 코드 "{code}", 규칙 표시 "{rule}"이 저장되어 있다'))
+def stored_station_with_rule(coord, name, code, rule):
+    stored = {"station": name, "station_code": code, "lat": 35.145, "lon": 126.918}
+    if rule != "(없음)":
+        stored["code_rule"] = int(rule)
+    coord._station_store.async_load.return_value = stored
+
+
 @given("측정소 저장소가 비어 있다")
 def station_store_empty(coord):
     coord._station_store.async_load.return_value = None
@@ -203,6 +211,11 @@ def nothing_saved_daily(coord):
 
 
 # ── 그러면 (Then): 측정소 ────────────────────────────────────────────────────
+@then(parsers.parse('API 의 측정소는 "{name}"이고 측정소코드는 "{code}"이다'))
+def restored_station_code(coord, name, code):
+    assert (coord.api._cached_station, coord.api._cached_station_code) == (name, None if code == "(없음)" else code)
+
+
 @then(parsers.parse('API 의 측정소는 "{name}", 위도 {lat:f}, 경도 {lon:f} 이다'))
 def restored_station(coord, name, lat, lon):
     api = coord.api
@@ -227,7 +240,7 @@ def station_restore_done(coord):
 @then(parsers.parse('측정소 저장소에 "{name}", "{code}", {lat:f}, {lon:f} 이 기록된다'))
 def saved_station(coord, name, code, lat, lon):
     assert coord._station_store.async_save.call_args.args[0] == {
-        "station": name, "station_code": code, "lat": lat, "lon": lon}
+        "station": name, "station_code": code, "lat": lat, "lon": lon, "code_rule": 2}
 
 
 @then("측정소 저장소에는 아무것도 기록되지 않는다")

@@ -33,6 +33,9 @@ _SCHEDULED_DELAY_MIN = 10
 _SCHEDULED_DELAY_SPAN = 21
 
 
+# 저장한 측정소코드를 구한 규칙의 번호. 2: 시/도를 역지오코딩 province(없으면 city)로 정함 (점검 이슈 #101)
+_STATION_CODE_RULE = 2
+
 # 관측 조건 판단에 쓰는 현재 날씨 값
 _OBSERVATION_WEATHER_KEYS = ("current_condition", "current_condition_kor", "WSD")
 
@@ -266,7 +269,10 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
             stored = await self._station_store.async_load()
             if stored and stored.get("station"):
                 self.api._cached_station = stored.get("station")
-                self.api._cached_station_code = stored.get("station_code")
+                # 측정소코드는 지금 규칙(시/도 = 역지오코딩 province)으로 구한 것만 쓴다.
+                # 예전 저장본(규칙 표시 없음)은 버리고 다음 갱신에서 다시 구한다.
+                if stored.get("code_rule") == _STATION_CODE_RULE:
+                    self.api._cached_station_code = stored.get("station_code")
                 self.api._cached_station_lat = stored.get("lat")
                 self.api._cached_station_lon = stored.get("lon")
                 _LOGGER.debug(
@@ -287,6 +293,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     "station_code": self.api._cached_station_code,
                     "lat": self.api._cached_station_lat,
                     "lon": self.api._cached_station_lon,
+                    "code_rule": _STATION_CODE_RULE,
                 })
             except Exception as e:
                 _LOGGER.debug("측정소 캐시 저장 실패 (무시): %s", e)

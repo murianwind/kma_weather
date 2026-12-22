@@ -26,21 +26,26 @@ def location_entity(entry) -> str:
     return entry.options.get(CONF_LOCATION_ENTITY) or entry.data.get(CONF_LOCATION_ENTITY) or ""
 
 
-# 단기예보 발표 시각(KST). 발표 10분 뒤부터 조회한다.
-SHORT_BASE_HOURS = (2, 5, 8, 11, 14, 17, 20, 23)
+# 단기예보 발표 시각(KST): 02·05·08·11·14·17·20·23시. 발표 10분 뒤부터 조회한다.
+# 23시 발표는 다음 날 00시 예보부터 담겨 있어, 그날 23시대에 쓰면 오늘 남은 시간(현재 날씨)의 예보가 없다.
+# 그래서 23시 회차는 자정이 지난 뒤(다음 날 02시 회차 전까지)에 쓰고, 23시대에는 20시 회차를 쓴다.
+_SAME_DAY_SHORT_BASE_HOURS = (2, 5, 8, 11, 14, 17, 20)
+_LATE_SHORT_BASE_HOUR = 23
 SHORT_BASE_DELAY = timedelta(minutes=10)
 
 
 def short_base_time(now: datetime) -> tuple[str, str]:
     """지금 조회할 단기예보 발표 회차 (base_date "YYYYMMDD", base_time "HH00").
 
-    단기예보 갱신·API 키 검사·천문 액션이 모두 이 규칙을 쓴다. 02시 회차 전(02:09까지)은 전날 23시 회차다.
+    단기예보 갱신·API 키 검사·천문 액션이 모두 이 규칙을 쓴다. 자정부터 02:09까지는 전날 23시 회차다.
     """
     adj = now - SHORT_BASE_DELAY
-    past = [h for h in SHORT_BASE_HOURS if h <= adj.hour]
+    if adj.date() < now.date():   # 00:00~00:09: 10분 전은 전날 23시대 → 전날 23시 회차
+        return adj.strftime("%Y%m%d"), f"{_LATE_SHORT_BASE_HOUR:02d}00"
+    past = [h for h in _SAME_DAY_SHORT_BASE_HOURS if h <= adj.hour]
     if past:
         return adj.strftime("%Y%m%d"), f"{past[-1]:02d}00"
-    return (adj - timedelta(days=1)).strftime("%Y%m%d"), f"{SHORT_BASE_HOURS[-1]:02d}00"
+    return (adj - timedelta(days=1)).strftime("%Y%m%d"), f"{_LATE_SHORT_BASE_HOUR:02d}00"
 
 
 def entity_prefix(entry) -> str:
