@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from homeassistant.components.button import ButtonEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, CONF_PREFIX, location_entity
+from .const import DOMAIN, entity_prefix, location_entity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ class KMAUpdateButton(CoordinatorEntity, ButtonEntity):
     _attr_has_entity_name, _attr_icon = True, "mdi:refresh"
     def __init__(self, coordinator, entry):
         super().__init__(coordinator)
-        prefix = entry.data.get(CONF_PREFIX, "kma").lower()
+        prefix = entity_prefix(entry)
         # 이름 변경: "수동 업데이트" -> "업데이트"
         self.entity_id, self._attr_unique_id, self._attr_name = f"button.{prefix}_manual_update", f"{entry.entry_id}_manual_update", "업데이트"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": entry.title, "manufacturer": "Murianwind", "model": "integration"}

@@ -33,6 +33,18 @@ _SCHEDULED_DELAY_MIN = 10
 _SCHEDULED_DELAY_SPAN = 21
 
 
+# 관측 조건 판단에 쓰는 현재 날씨 값
+_OBSERVATION_WEATHER_KEYS = ("current_condition", "current_condition_kor", "WSD")
+
+
+def _warning_to_show(received: str | None, previous: str | None) -> str | None:
+    """보여 줄 특보: 받았으면 그 값, 확인하지 못했으면(None) 발효 중이던 특보는 해제를 확인할 때까지 남기고
+    직전 '특보없음'은 확인하지 못한 것(None)으로 바꾼다. 특보는 안전 정보라 놓치지 않는 쪽을 택한다."""
+    if received is not None:
+        return received
+    return None if previous == "특보없음" else previous
+
+
 def _store_key(entry, target_entity: str) -> str:
     """저장소 키에 쓰는 위치 엔티티 부분. 위치 엔티티가 비어 있으면 항목 ID 를 쓴다."""
     return target_entity.replace(".", "_") if target_entity else entry.entry_id
@@ -424,19 +436,44 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self.last_update_failed_at = self._now()
         return self._fallback_data()
 
+    def _add_update_info(
+        self, weather: dict, lat: float, lon: float, nx, ny, warn_area_code, observed: dict | None = None,
+    ) -> None:
+        """예보와 무관하게 갱신마다 채우는 값: 업데이트 시각·위치 진단값·천문(일출·달)·관측 조건.
+
+        관측 조건은 날씨 값(현재 날씨·풍속)도 보므로 예보 값을 다 채운 뒤에 부른다.
+        observed: 결과에는 넣지 않고 관측 조건 판단에만 쓸 날씨 값 (미신청 분기에서 사용).
+        """
+        weather.update({
+            "last_updated": datetime.now(timezone.utc),
+            "debug_nx": nx,
+            "debug_ny": ny,
+            "debug_lat": lat,
+            "debug_lon": lon,
+            "debug_warn_area_code": warn_area_code,
+        })
+        now = datetime.now(self.api.tz)
+        weather.update(self._calc_sun_times(lat, lon, now))
+        obs_cond, obs_attrs = self._eval_observation({**weather, **(observed or {})}, now, lat, lon)
+        weather["observation_condition"] = obs_cond
+        weather["observation_attrs"] = obs_attrs
+
+    def _previous_warning(self, data: dict) -> str | None:
+        """직전에 보여 준 특보. 기상특보 API 가 중지(승인 목록에서 빠짐)됐으면 해제를 확인할 길이 없어 None."""
+        if "warning" not in self.api._approved_apis:
+            return None
+        return (data.get("weather") or {}).get("warning")
+
     def _failed_update_keeping_warning(self, new_data: dict) -> dict:
-        """단기예보를 받지 못한 갱신: 실패로 기록하되, 특보는 이번 조회 결과를 따른다.
+        """단기예보를 받지 못한 갱신: 실패로 기록하되, 특보는 이번 조회 결과를 따른다(_warning_to_show).
 
         특보는 안전 정보라 직전 값을 계속 보여 주면 새로 발효된 특보를 놓친다.
         실패 표시와 업데이트 시각은 그대로 두고 특보 값만 바꾼다.
-        - 특보를 받았으면(None 이 아님) 그 값을 쓴다.
-        - 특보도 확인하지 못했으면(None) 직전의 '특보없음'은 확인하지 못한 것(None)으로 바꾸고,
-          발효 중이던 특보는 해제를 확인할 때까지 남긴다.
         """
         fallback = self._failed_update()
         prev_warning = fallback.get("weather", {}).get("warning")
-        warning = (new_data.get("weather") or {}).get("warning")
-        if warning is None and prev_warning != "특보없음":
+        warning = _warning_to_show((new_data.get("weather") or {}).get("warning"), self._previous_warning(fallback))
+        if warning == prev_warning:
             return fallback
         updated = {**fallback, "weather": {**fallback.get("weather", {}), "warning": warning}}
         self._cached_data = updated
@@ -512,18 +549,30 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     self._daily_date = self._daily_max_temp = self._daily_min_temp = None
                     self._wf_am_today = self._wf_pm_today = None
                     self.stopped_api = which
-                    # 예보(weather)만 비우고, 다른 API 값(대기질·꽃가루·자외선)은 직전 것을 남긴다.
+                    # 예보 값은 비우되, API 신청이 필요 없는 천문·위치·업데이트 시간과 따로 승인된 특보는
+                    # 이번 갱신 값으로 채운다. 다른 API 값(대기질·꽃가루·자외선)은 직전 것을 남긴다.
+                    received = new_data.get("weather") or {}
                     prev = self._cached_data or {}
-                    empty = {
-                        "weather": {},
+                    weather = {
+                        "address": received.get("address"),
+                        "warning": _warning_to_show(received.get("warning"), self._previous_warning(prev)),
+                    }
+                    # 관측 조건: 중기예보만 중지면 단기예보는 정상이라 이번 현재 날씨·풍속으로 판단한다(결과에는 넣지 않음).
+                    # 단기예보가 중지면 현재 날씨를 알 수 없어 천문 정보만으로 판단한다(천문 액션의 "천문만"과 같음).
+                    observed = {} if short_unsub else {k: received.get(k) for k in _OBSERVATION_WEATHER_KEYS}
+                    self._add_update_info(weather, curr_lat, curr_lon, nx, ny, warn_area_code, observed)
+                    stopped = {
+                        "weather": weather,
                         "air": prev.get("air", {}),
                         "pollen": prev.get("pollen"),
                         "uv": prev.get("uv"),
                     }
-                    self._cached_data = empty
+                    self._cached_data = stopped
+                    # 중지 판정(승인 목록에서 빠짐)과 호출 수를 남겨, 재시작 때 중지된 API 가 되살아나지 않게 한다.
+                    await self._save_stores()
                     self.update_failed = False   # 응답은 정상으로 왔다 (중지 상태는 API_중지_감지 속성으로 알린다)
                     self.async_update_listeners()
-                    return empty
+                    return stopped
 
                 # ── 핵심 요청(단기예보) 실패 → 갱신 실패: 직전 값과 업데이트 시각을 그대로 둔다 ──
                 if new_data.get("_short_failed"):
@@ -559,12 +608,6 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     "TMN_today": self._daily_min_temp,
                     "wf_am_today": self._wf_am_today,
                     "wf_pm_today": self._wf_pm_today,
-                    "last_updated": datetime.now(timezone.utc),
-                    "debug_nx": nx,
-                    "debug_ny": ny,
-                    "debug_lat": curr_lat,
-                    "debug_lon": curr_lon,
-                    "debug_warn_area_code": warn_area_code,
                 })
 
                 self._sync_today_forecast(weather)
@@ -580,15 +623,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                             if prev_val not in (None, "-", ""):
                                 weather[_key] = prev_val
 
-                sun_times = self._calc_sun_times(curr_lat, curr_lon,
-                                                 datetime.now(self.api.tz))
-                weather.update(sun_times)
-
-                obs_cond, obs_attrs = self._eval_observation(
-                    weather, datetime.now(self.api.tz), curr_lat, curr_lon
-                )
-                weather["observation_condition"] = obs_cond
-                weather["observation_attrs"]     = obs_attrs
+                self._add_update_info(weather, curr_lat, curr_lon, nx, ny, warn_area_code)
 
                 self._cached_data = new_data
                 self._last_update_ok_at = self._now()

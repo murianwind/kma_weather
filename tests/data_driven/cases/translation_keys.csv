@@ -1,0 +1,13 @@
+# 설정·옵션 화면의 번역(strings.json, translations/ko.json)에 꼭 있어야 하는 키
+# Home Assistant 는 옵션 화면 번역을 최상위 options 에서 읽는다 (config 아래에 두면 적용되지 않는다)
+# 기법: 동등분할 — 화면(설정/옵션)별 입력 라벨·오류·중단 문구
+id,경로
+TK01,config.step.user.data.api_key
+TK02,config.step.user.data.prefix
+TK03,config.step.user.data.location_entity
+TK04,config.error.invalid_prefix
+TK05,config.abort.already_configured
+TK06,options.step.init.data.location_entity
+TK07,options.step.init.data.apply_date
+TK08,options.step.init.data.expire_date
+TK09,options.step.init.data.pause_zones

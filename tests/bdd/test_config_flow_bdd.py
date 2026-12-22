@@ -46,6 +46,13 @@ def already_registered(hass, key, prefix):
                     unique_id=entry_unique_id(key, prefix)).add_to_hass(hass)
 
 
+@given("위치 엔티티 없이 만든 항목이 있다", target_fixture="entry_without_location")
+def entry_without_location(hass):
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data={"api_key": "key", "prefix": "home"})
+    entry.add_to_hass(hass)
+    return entry
+
+
 # ── 만일 (When) ──────────────────────────────────────────────────────────────
 @when("통합구성요소 추가 화면을 연다")
 def open_form(hass, world):
@@ -80,6 +87,14 @@ def submit_with_location(hass, world, key, prefix, entity):
     submit(hass, world, user_input)
 
 
+@when(parsers.parse('옵션 화면에서 만료일 "{expire}" 만 저장한다'))
+def save_only_expire_date(hass, world, entry_without_location, expire):
+    async def go():
+        opened = await hass.config_entries.options.async_init(entry_without_location.entry_id)
+        return await hass.config_entries.options.async_configure(opened["flow_id"], {"expire_date": expire})
+    world["result"] = run_on(hass, go())
+
+
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
 @then(parsers.parse('"{step_id}" 입력 화면이 오류 없이 보인다'))
 def form_without_errors(world, step_id):
@@ -111,3 +126,18 @@ def location_selector_domains(world, domains):
     schema = world["result"]["data_schema"].schema
     location = next(value for key, value in schema.items() if key == "location_entity")
     assert location.config["domain"] == domains.split(", ")
+
+
+@then(parsers.parse('접두어 검사 결과는 "{outcome}" 이다'))
+def prefix_outcome(world, outcome):
+    if outcome == "통과":
+        assert world["result"]["type"] == FlowResultType.CREATE_ENTRY
+    else:
+        assert world["result"]["type"] == FlowResultType.FORM
+        assert world["result"]["errors"] == {"prefix": outcome}
+
+
+@then(parsers.parse('옵션이 저장되고 만료일은 "{expire}" 이다'))
+def options_saved(world, expire):
+    assert world["result"]["type"] == FlowResultType.CREATE_ENTRY
+    assert world["result"]["data"]["expire_date"] == expire

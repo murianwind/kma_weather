@@ -12,7 +12,7 @@ from urllib.parse import unquote
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY,
     CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, entry_unique_id, is_mobile_entity,
-    location_entity as entry_location_entity,
+    is_valid_prefix, location_entity as entry_location_entity,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,9 +114,11 @@ class KMAWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
 
         if user_input is not None:
+            # 접두어는 엔티티 ID 에 그대로 쓸 수 있는 값만 받는다 (API 호출 전에 확인).
+            if not is_valid_prefix(user_input[CONF_PREFIX]):
+                errors[CONF_PREFIX] = "invalid_prefix"
             # ── API 키 유효성 검사 ──────────────────────────────────────────
-            error_key = await _validate_api_key(self.hass, user_input[CONF_API_KEY])
-            if error_key:
+            elif error_key := await _validate_api_key(self.hass, user_input[CONF_API_KEY]):
                 errors[CONF_API_KEY] = error_key
             else:
                 # 검증 통과 → 엔트리 생성
@@ -182,11 +184,14 @@ class KMAWeatherOptionsFlowHandler(config_entries.OptionsFlow):
                     )
 
         # ── 스키마 구성 ────────────────────────────────────────────────────
+        # 위치 엔티티 없이 만든 항목에 빈 기본값("")을 주면 엔티티 ID 검증에 걸려 옵션을 저장할 수 없다.
+        # 값이 있을 때만 기본값으로 보여 준다.
+        location_key = (
+            vol.Optional(CONF_LOCATION_ENTITY, default=location_entity)
+            if location_entity else vol.Optional(CONF_LOCATION_ENTITY)
+        )
         schema_dict = {
-            vol.Optional(
-                CONF_LOCATION_ENTITY,
-                default=location_entity,
-            ): selector.EntitySelector(
+            location_key: selector.EntitySelector(
                 selector.EntitySelectorConfig(domain=LOCATION_ENTITY_DOMAINS)
             ),
             vol.Optional(

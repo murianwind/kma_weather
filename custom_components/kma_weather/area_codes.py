@@ -118,9 +118,12 @@ class AreaCodeMixin:
                 "today": None, "tomorrow": None,
                 "today_date": None, "tomorrow_date": None,
             }
-        if datetime.now(self.api.tz).hour < 11:
-            self._wf_am_today = None
-        self._wf_pm_today = None
+        # 옮겨 간 곳의 요약이 아니므로 비운다. 이전 좌표가 없는 첫 계산(재시작 직후)은 이동이 아니라
+        # 저장소에서 복구한 요약을 그대로 둔다.
+        if is_moved:
+            if datetime.now(self.api.tz).hour < 11:
+                self._wf_am_today = None
+            self._wf_pm_today = None
         self._cached_nx = nx
         self._cached_ny = ny
         self._cached_reg_id_temp = reg_id_temp

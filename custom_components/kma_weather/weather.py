@@ -10,7 +10,7 @@ from homeassistant.const import (
 )
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import DeviceInfo
-from .const import DOMAIN, CONF_PREFIX, safe_float
+from .const import DOMAIN, entity_prefix, safe_float
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,8 +31,7 @@ class KMAWeather(CoordinatorEntity, WeatherEntity):
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator)
-        from homeassistant.util import slugify
-        prefix = slugify(entry.data.get(CONF_PREFIX, "kma"))
+        prefix = entity_prefix(entry)
 
         self.entity_id = f"weather.{prefix}_weather"
         self._attr_name = "날씨 요약"

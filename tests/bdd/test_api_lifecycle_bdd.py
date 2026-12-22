@@ -56,10 +56,10 @@ PREV_CACHES = {
     "없음": None,
 }
 EXPECTED_RESULTS = {
-    "weather 빈 값, air·pollen·uv 직전 값": {"weather": {}, "air": PREV_AIR, "pollen": PREV_POLLEN, "uv": PREV_UV},
-    "weather 빈 값, air 직전 값, pollen·uv 없음": {"weather": {}, "air": PREV_AIR, "pollen": None, "uv": None},
-    "weather 빈 값, air 빈 값, pollen 직전 값, uv 없음": {"weather": {}, "air": {}, "pollen": PREV_POLLEN, "uv": None},
-    "weather 빈 값, air 빈 값, pollen·uv 없음": {"weather": {}, "air": {}, "pollen": None, "uv": None},
+    "예보 값 없음, air·pollen·uv 직전 값": {"weather": {}, "air": PREV_AIR, "pollen": PREV_POLLEN, "uv": PREV_UV},
+    "예보 값 없음, air 직전 값, pollen·uv 없음": {"weather": {}, "air": PREV_AIR, "pollen": None, "uv": None},
+    "예보 값 없음, air 빈 값, pollen 직전 값, uv 없음": {"weather": {}, "air": {}, "pollen": PREV_POLLEN, "uv": None},
+    "예보 값 없음, air 빈 값, pollen·uv 없음": {"weather": {}, "air": {}, "pollen": None, "uv": None},
 }
 
 
@@ -143,19 +143,29 @@ def mid_cache_cleared(world):
     world.coord._mid_store.async_save.assert_called_once_with({})
 
 
-@then("센서 데이터는 비어 있다")
-def weather_empty(world):
-    assert world.result.get("weather") == {}
+FORECAST_KEYS = ("TMP", "forecast_daily", "forecast_twice_daily", "forecast_hourly", "TMX_today", "TMN_today")
+
+
+def assert_no_forecast(data):
+    weather = data.get("weather", {})
+    assert not [key for key in FORECAST_KEYS if key in weather]
+
+
+@then("센서 데이터에 예보 값은 없다")
+def weather_has_no_forecast(world):
+    assert_no_forecast(world.result)
 
 
 @then(parsers.parse('센서 데이터는 "{expected}"이다'))
 def result_matches(world, expected):
-    assert world.result == EXPECTED_RESULTS[expected]
+    assert_no_forecast(world.result)
+    assert {k: v for k, v in world.result.items() if k != "weather"} == {
+        k: v for k, v in EXPECTED_RESULTS[expected].items() if k != "weather"}
 
 
 @then(parsers.parse('저장된 캐시도 "{expected}"이다'))
 def cache_matches_expected(world, expected):
-    assert world.coord._cached_data == EXPECTED_RESULTS[expected]
+    result_matches(World(result=world.coord._cached_data), expected)
 
 
 @then(parsers.parse('중지된 API 로 "{name}"가 기록된다'))
