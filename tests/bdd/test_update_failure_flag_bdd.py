@@ -78,6 +78,14 @@ def previous_warning(world, warning):
     world.coord._cached_data = {"weather": {"TMP": 25, "warning": warning}, "air": {}}
 
 
+@given(parsers.parse('기상특보 API 승인 상태는 "{state}"이다'))
+def warning_approval(world, state):
+    if state == "승인":
+        world.coord.api._approved_apis.add("warning")
+    else:
+        world.coord.api._approved_apis.discard("warning")
+
+
 @given("이번 갱신에서는 단기예보와 특보를 모두 받지 못한다")
 def short_and_warning_failed(world):
     world.coord.api.fetch_data = AsyncMock(return_value={
