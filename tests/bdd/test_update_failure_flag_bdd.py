@@ -73,6 +73,23 @@ def short_failed_with_warning(world, warning):
         "raw_forecast": {}, "_short_failed": True})
 
 
+@given(parsers.parse('직전 갱신에서 특보 "{warning}"를 받아 두었다'))
+def previous_warning(world, warning):
+    world.coord._cached_data = {"weather": {"TMP": 25, "warning": warning}, "air": {}}
+
+
+@given("이번 갱신에서는 단기예보와 특보를 모두 받지 못한다")
+def short_and_warning_failed(world):
+    world.coord.api.fetch_data = AsyncMock(return_value={
+        "weather": {"TMP": None, "warning": None}, "air": {}, "pollen": None,
+        "raw_forecast": {}, "_short_failed": True})
+
+
+@given("아직 받아 둔 데이터가 없다")
+def no_cached_data(world):
+    world.coord._cached_data = None
+
+
 @given("저장소에 쓸 때마다 오류가 난다")
 def stores_fail(world):
     for name in ("_approved_store", "_station_store", "_mid_store", "_api_call_store"):
@@ -129,7 +146,7 @@ def result_temperature(world, temp):
 
 @then(parsers.parse('결과의 특보는 "{warning}"이다'))
 def result_warning(world, warning):
-    assert world.result["weather"]["warning"] == warning
+    assert world.result["weather"].get("warning") == (None if warning == "(없음)" else warning)
 
 
 @then("저장소마다 쓰기를 시도했다")
