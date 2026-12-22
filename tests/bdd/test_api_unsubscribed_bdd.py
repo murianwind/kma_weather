@@ -188,3 +188,20 @@ def not_in_approved(world, key):
 @then(parsers.parse('"{key}" 서비스는 신청 대기 목록에 있다'))
 def in_pending(world, key):
     assert key in world.api._pending_apis
+
+
+# ── 일시적 실패 코드 (22·32) ─────────────────────────────────────────────────
+@when(parsers.parse("단기예보 API 가 resultCode {code} 응답을 준다"))
+def short_transient(world, code):
+    world.api._fetch = AsyncMock(return_value=unsubscribed_response(code))
+    world.result = run(world, world.api._get_short_term(NOW))
+
+
+@then("단기예보 조회 결과는 미신청 신호가 아니다")
+def not_unsubscribed_signal(world):
+    assert world.result != "UNSUBSCRIBED"
+
+
+@then(parsers.parse('"{key}" 서비스는 승인 목록에 있다'))
+def still_approved(world, key):
+    assert key in world.api._approved_apis

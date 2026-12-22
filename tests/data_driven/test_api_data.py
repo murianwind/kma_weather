@@ -73,7 +73,7 @@ def test_result_code_is_unsubscribed(row):
     """
     [Given] API 응답의 resultCode
     [When]  _check_unsubscribed 로 미신청/접근 거부인지 판정
-    [Then]  미신청 코드 집합에 속할 때만 True (경계: 19/20, 22/23, 29/30, 33/34)
+    [Then]  미신청 코드 집합에 속할 때만 True (경계: 19/20, 21/22, 29/30, 33/34 — 22·32 는 일시 실패)
     """
     code = "" if row["resultCode"] == "(빈칸)" else row["resultCode"]
 

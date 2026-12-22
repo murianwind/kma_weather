@@ -2,6 +2,7 @@
 # 기법: 동등분할 — 구조가 깨진 위치별(빈 목록 / 키 누락 / 단건 dict / 문자열) × 단기·중기
 # 기대_TMP: 단건 dict 는 정상 항목으로 읽혀 기온이 채워짐 (없으면 기온 None)
 # 대상: 단기(기본) = 단기예보 응답이 깨짐 / 중기 = 중기예보(기온·육상) 응답이 둘 다 깨짐
+# 기대_중기승인(중기 행): _get_mid_term 이 예외 없이 끝나고, 항목을 읽을 수 있을 때만(단건 dict) 중기예보 API 를 승인으로 표시한다
 # 기상청 JSON 은 항목이 1건이면 배열이 아닌 dict 로, 자료가 없으면 items 를 빈 문자열로 줄 수 있다
 - id: MR01
   분류: items 가 빈 배열
@@ -26,12 +27,15 @@
   대상: 중기
   분류: 중기 item 이 빈 배열
   응답: {response: {header: {resultCode: "00"}, body: {items: {item: []}}}}
+  기대_중기승인: 아니오
 - id: MR08
   대상: 중기
   분류: 중기 item 이 배열이 아니라 단건 dict
   응답: {response: {header: {resultCode: "00"}, body: {items: {item: {regId: "11B00000", wf4Am: "맑음"}}}}}
+  기대_중기승인: 예
 - id: MR09
   대상: 중기
   분류: 중기 items 가 빈 문자열
   응답: {response: {header: {resultCode: "00"}, body: {items: ""}}}
+  기대_중기승인: 아니오
 

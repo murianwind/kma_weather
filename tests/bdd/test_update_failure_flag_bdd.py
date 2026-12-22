@@ -56,6 +56,10 @@ def this_outcome(world, outcome):
         coord._resolve_location = MagicMock(return_value=(None, None))
     elif outcome == "pause_zones 존 안이다":
         coord._resolve_location = MagicMock(return_value=HOME)
+    elif outcome == "단기예보를 받지 못한다":
+        coord.api.fetch_data = AsyncMock(return_value={
+            "weather": {"TMP": 30, "last_updated": "새 시각"}, "air": {}, "pollen": None,
+            "raw_forecast": {}, "_short_failed": True})
     elif outcome == "미신청 응답을 받는다":
         coord.api.fetch_data = AsyncMock(return_value={**SUCCESS, "_short_unsubscribed": True})
     else:

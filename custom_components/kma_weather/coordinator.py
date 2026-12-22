@@ -497,6 +497,11 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     self.async_update_listeners()
                     return empty
 
+                # ── 핵심 요청(단기예보) 실패 → 갱신 실패: 직전 값과 업데이트 시각을 그대로 둔다 ──
+                if new_data.get("_short_failed"):
+                    _LOGGER.warning("단기예보를 받지 못해 이번 갱신은 실패로 처리합니다 (직전 값 유지)")
+                    return self._failed_update()
+
                 weather = new_data.setdefault("weather", {})
 
                 if "raw_forecast" in new_data:

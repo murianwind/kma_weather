@@ -13,6 +13,7 @@ try:
 except ImportError:
     SKYFIELD_OK = False
 
+from .api_kma import _response_items
 from .const import convert_grid, safe_float as _safe_float
 
 _LOGGER = logging.getLogger(__name__)
@@ -395,7 +396,7 @@ class AstronomyMixin:
                          "base_date": base_d, "base_time": f"{base_h:02d}00",
                          "nx": nx, "ny": ny, "numOfRows": 1500},
                     )
-                    items = (short_data or {}).get("response", {}).get("body", {}).get("items", {}).get("item", [])
+                    items = _response_items(short_data)
                     if items:
                         ref_dt = eval_dt or datetime(
                             target_date.year, target_date.month, target_date.day, 12, 0, tzinfo=tz)

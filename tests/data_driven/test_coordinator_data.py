@@ -9,7 +9,7 @@
   malformed_short_response.yaml  비정상 구조의 단기·중기예보 응답
   scheduled_delay.csv       정기 업데이트 시작 지연(항목 ID → 10~30초)
 """
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -19,6 +19,7 @@ from custom_components.kma_weather.const import (
     convert_grid, haversine, is_korean_coord_loose, safe_float)
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
 from custom_components.kma_weather.sensor import SENSOR_TYPES
+from testkit.aio import run
 from testkit.factories import kst, make_coordinator
 from testkit.forecasts import make_api
 from testkit.tables import read_csv, read_yaml, table_params
@@ -131,6 +132,25 @@ def test_malformed_short_response_does_not_stop_the_merge(row):
 
     assert result["weather"]["TMP"] == row.get("기대_TMP")
     assert len(result["weather"]["forecast_daily"]) == 10
+
+
+@pytest.mark.parametrize(
+    "row", table_params([r for r in read_yaml("malformed_short_response.yaml") if r.get("대상") == "중기"],
+                        lambda r: r["분류"]))
+def test_malformed_mid_response_is_read_with_safe_parser(row):
+    """
+    [Given] HTTP 200 이지만 JSON 구조가 비정상인 중기예보(기온·육상) 응답
+    [When]  _get_mid_term
+    [Then]  예외 없이 (기온, 육상, 발표시각) 을 돌려주고, 항목을 읽을 수 있을 때만 중기예보 API 를 승인으로 표시한다
+    """
+    api = make_api()
+    api._fetch = AsyncMock(return_value=row["응답"])
+    now = kst(2026, 4, 24, 12)
+
+    result = run(api._get_mid_term(now, "11B10101", "11B00000"))
+
+    assert result[2] == api._get_mid_base_dt(now)
+    assert ("mid" in api._approved_apis) is (row["기대_중기승인"] == "예")
 
 
 # ── 관측 조건: 달 조명율 표시 ────────────────────────────────────────────────

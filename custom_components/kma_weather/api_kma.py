@@ -529,6 +529,10 @@ class KMAWeatherAPI:
         merged = self._merge_all(now, short_res, mid_res, air_data, address, warning, pollen_data, uv_data)
         if short_res == "UNSUBSCRIBED":
             merged["_short_unsubscribed"] = True
+        elif not _response_items(short_res):
+            # 핵심 요청인 단기예보를 받지 못했다(타임아웃·연결 오류는 None, 429/5xx 는 _http_error,
+            # 일시적 실패 코드나 빈 항목). 코디네이터가 갱신 실패로 처리해 직전 값과 업데이트 시각을 지킨다.
+            merged["_short_failed"] = True
         if isinstance(mid_res, tuple) and mid_res[0] == "UNSUBSCRIBED":
             merged["_mid_unsubscribed"] = True
         return merged
@@ -821,8 +825,7 @@ class KMAWeatherAPI:
                 return False
             if res == "UNSUBSCRIBED":
                 return False
-            items = res.get("response", {}).get("body", {}).get("items", {}).get("item", [])
-            return len(items) > 0
+            return bool(_response_items(res))
 
         # 빈 응답이어도 하루 전 회차로 재시도하지 않는다: 기상청은 새 18시 발표가 나오면 이전 발표를
         # 지우고 새 발표는 조금 늦게 올라오므로(그 사이는 어느 회차도 없음) 재시도는 의미가 없다.
@@ -852,18 +855,19 @@ class KMAWeatherAPI:
             code = self._extract_result_code(data)
             if code and self._check_unsubscribed("warning", code):
                 return None
-            if not data:
-                return None
+
+            # 응답이 없거나(타임아웃·연결 오류) 429/5xx 이거나 결과 코드가 00·03 이 아니면 조회 실패다.
+            # 빈 항목의 정상 응답처럼 다루면 실제 특보가 있어도 '특보없음'으로 보이므로, 이때는
+            # 페이지로 확인한 결과만 쓰고 페이지로도 확인하지 못하면 결과 없음(None)으로 둔다.
+            api_failed = (
+                not data or "_http_error" in data
+                or (code is not None and code not in ("00", "03"))
+            )
 
             if code in ("00", "03"):
                 self._mark_approved("warning")
 
-            items = (
-                data.get("response", {})
-                    .get("body", {})
-                    .get("items", {})
-                    .get("item", [])
-            )
+            items = [] if api_failed else _response_items(data)
 
             latest: dict[str, dict] = {}
             for item in items:
@@ -899,12 +903,13 @@ class KMAWeatherAPI:
                         api_result[wv] = pair[0]
 
             # ── 2·3단계: 페이지로 검증하고, API에 없는 미해제 특보를 병합 ──
+            page_result = None
             area_name = await self._get_warn_area_display_name(warn_area_code)
             if area_name:
                 try:
                     ancestors = await self._get_warn_area_ancestors(warn_area_code)
                     page_result = await self._fetch_page_warnings_for_area(area_name, ancestors)
-                    for wv, name in page_result.items():
+                    for wv, name in (page_result or {}).items():
                         if wv not in api_result:
                             _LOGGER.info(
                                 "특보 보완: '%s'(%s)이 API 6일 조회에는 없지만 "
@@ -913,8 +918,12 @@ class KMAWeatherAPI:
                             )
                             api_result[wv] = name
                 except Exception as e:
+                    page_result = None
                     _LOGGER.debug("특보 페이지 보완 확인 실패 (무시): %s", self._mask_key(e))
 
+            if api_failed and page_result is None:
+                _LOGGER.debug("기상특보 API 조회 실패, 페이지로도 확인하지 못함 → 결과 없음")
+                return None
             if not api_result:
                 return "특보없음"
             return ", ".join(api_result.values())
@@ -1143,7 +1152,7 @@ class KMAWeatherAPI:
 
     async def _fetch_page_warnings_for_area(
         self, area_name: str, ancestors: list[str] | None = None
-    ) -> dict[str, str]:
+    ) -> dict[str, str] | None:
         """
         weather.go.kr에서 area_name에 해당하는 "현재 유효한" 특보를
         {warnVar: 표시명} 형태로 반환한다.
@@ -1157,7 +1166,8 @@ class KMAWeatherAPI:
         - "특보 발효현황" 제목 아래 "특보 내용" 블록("o 열대야주의보 : 지역...")이
           실제로 지금 유효한 특보만 정리한 요약이다. 이 함수는 이 블록만 파싱한다.
 
-        페이지 조회/파싱에 실패하면 빈 딕셔너리를 반환한다(API 결과는 그대로 유지됨).
+        페이지 조회에 실패하거나 요약 블록을 찾지 못하면 None 을 반환한다(확인하지 못함).
+        빈 딕셔너리는 "이 구역에 발효 중인 특보가 없음을 확인함"이다.
         실패는 매 폴링(1시간)마다 반복될 수 있어 로그 도배를 피하려고
         "처음 실패했을 때 한 번만 경고"하고, 다시 성공하면 알림 상태를 초기화해서
         다음에 또 실패하면 재차 경고할 수 있게 한다.
@@ -1169,11 +1179,11 @@ class KMAWeatherAPI:
             ) as resp:
                 if resp.status != 200:
                     self._notify_warn_page_failure(f"HTTP {resp.status}")
-                    return {}
+                    return None
                 html = await resp.text()
         except Exception as e:
             self._notify_warn_page_failure(str(e))
-            return {}
+            return None
 
         # 조회 성공 → 다음 실패 시 다시 경고할 수 있도록 알림 상태 초기화
         self._warn_page_fetch_failed_notified = False
@@ -1183,7 +1193,7 @@ class KMAWeatherAPI:
         m = re.search(r"특보 발효현황.*?<p class=\"tit\">(.*?)</p>", html, re.DOTALL)
         if not m:
             _LOGGER.debug("특보 페이지에서 '특보 발효현황' 요약 블록을 찾지 못함 (마크업 변경 가능성)")
-            return result
+            return None
 
         # "o 열대야주의보 : 지역목록" 형태의 줄들이 <br />로 구분되어 있다.
         for line in re.split(r"<br\s*/?>", m.group(1)):
@@ -1290,9 +1300,7 @@ class KMAWeatherAPI:
             self._mark_approved("pollen")
             if offseason:
                 return "좋음"
-            items = (r.get("response", {}).get("body", {})
-                      .get("items", {}).get("item", []))
-            if isinstance(items, dict): items = [items]
+            items = _response_items(r)
             if not items: return None
             val = items[0].get(fetch_key, "")
             if not val:
@@ -1437,20 +1445,19 @@ class KMAWeatherAPI:
             code = self._extract_result_code(r)
             if code and self._check_unsubscribed("uv", code):
                 return None
-            if code and code not in ("00", "03"):
-                # 03(NODATA)은 아직 그 시각 자료가 안 올라온 경우로 흔히
-                # 있을 수 있어 오류로 취급하지 않고 그냥 빈 값으로 넘어간다.
+            if code not in ("00", "03"):
+                # 응답 없음(타임아웃)·429/5xx·결과 코드 없음·일시적 실패 코드는 활용신청 여부를
+                # 알려 주지 않으므로 승인 상태를 바꾸지 않고 빈 값으로 넘어간다.
                 return {}
 
+            # 03(NODATA)은 아직 그 시각 자료가 안 올라온 경우로 흔히 있을 수 있어
+            # 오류로 취급하지 않는다. 활용신청은 된 키이므로 승인으로 표시한다.
             self._mark_approved("uv")
 
-            items = (r.get("response", {}).get("body", {}).get("items", {})
-                     if r else {})
-            if isinstance(items, dict):
-                items = items.get("item", [])
+            items = _response_items(r)
             if not items:
                 return {}
-            item = items[0] if isinstance(items, list) else items
+            item = items[0]
 
             val = item.get("h0")
             grade = self._get_uv_grade(val)

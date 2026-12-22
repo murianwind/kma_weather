@@ -72,10 +72,15 @@ def query_warning(world, area):
     world.result = run(world.api._get_warning(area))
 
 
+@given("기상청 특보 현황 페이지 조회는 요약 블록이 없는 페이지를 준다")
+def page_without_summary(world):
+    world.api.session.get = lambda *args, **kwargs: Page(text="<html>점검 중</html>")
+
+
 @when("특보 현황 페이지를 조회한다")
 def query_page(world):
     with world.caplog.at_level(logging.WARNING):
-        run(world.api._fetch_page_warnings_for_area("제주시북부"))
+        world.page_result = run(world.api._fetch_page_warnings_for_area("제주시북부"))
 
 
 @when("특보 현황 페이지를 두 번 조회한다")
@@ -104,3 +109,8 @@ def one_warning(world):
 @then("WARNING 로그가 두 건 남는다")
 def two_warnings(world):
     assert len(warnings_logged(world)) == 2
+
+
+@then("페이지 조회 결과는 확인 불가(None)이다")
+def page_result_unconfirmed(world):
+    assert world.page_result is None
