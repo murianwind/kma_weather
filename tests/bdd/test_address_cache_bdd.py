@@ -82,6 +82,13 @@ def ensure_code(world, lat, lon):
     run(world.api._ensure_station_code(lat, lon))
 
 
+@when(parsers.parse('{seconds:d}초 뒤 Nominatim 이 시/도 "{province}", 시 "{city}"를 알려 주고 같은 좌표의 측정소코드를 다시 확보하려 한다'))
+def retry_code_later(world, seconds, province, city):
+    world.clock["now"] += seconds
+    world.api._fetch.return_value = {"address": {"province": province, "city": city, "borough": "봉담읍"}}
+    run(world.api._ensure_station_code(37.2, 126.8))
+
+
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
 @then(parsers.parse("Nominatim 요청은 {count:d}번이다"))
 def request_count(world, count):
