@@ -34,7 +34,7 @@ def prepare(world):
         return None
 
     api._fetch = fake_fetch
-    api._get_address = AsyncMock(return_value="서울특별시 노원구")
+    api._lookup_address = AsyncMock(return_value=("서울특별시 노원구", "서울특별시"))   # (주소, 시/도)
     api._discover_airkorea_station_code = AsyncMock(return_value=None)
     api._fetch_page_air_quality = AsyncMock(return_value={})
     world.api = api
@@ -74,8 +74,8 @@ def cached_station(world, 이름, 코드, 위도, 경도):
 
 @keyword("주소_조회_결과가_비어_있다", library=LIB)
 def empty_address(world):
-    """역지오코딩 결과에 시/구/동 정보가 없어 주소가 빈 문자열이다."""
-    world.api._get_address = AsyncMock(return_value="")
+    """역지오코딩 결과에 시/구/동 정보가 없어 주소와 시/도가 빈 문자열이다."""
+    world.api._lookup_address = AsyncMock(return_value=("", ""))
 
 
 @keyword("대기질을_조회한다", library=LIB)

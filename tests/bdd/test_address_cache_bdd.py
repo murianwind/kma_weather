@@ -96,3 +96,9 @@ def address_is(world, expected):
 @then(parsers.parse('측정소코드 조회에 넘긴 시/도는 "{name}"이다'))
 def discover_region(world, name):
     assert world.api._discover_airkorea_station_code.call_args.args[2] == name
+
+
+@then("측정소코드 조회는 하지 않았다")
+def discover_not_called(world):
+    world.api._discover_airkorea_station_code.assert_not_called()
+    assert world.api._cached_station_code is None

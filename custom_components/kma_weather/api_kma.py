@@ -678,6 +678,10 @@ class KMAWeatherAPI:
             return
         # 시/도명은 역지오코딩의 province(없으면 city). 주소를 찾지 못하면 빈 문자열이다.
         region = (await self._lookup_address(lat, lon))[1] if lat is not None and lon is not None else ""
+        if not region:
+            # 시/도 없이 구하면 서울 기준 코드가 저장돼 이동하기 전까지 바로잡히지 않는다 → 다음 갱신에서 다시 시도
+            _LOGGER.debug("측정소코드: 주소(시/도)를 찾지 못해 이번에는 구하지 않음")
+            return
         self._cached_station_code = await self._discover_airkorea_station_code(lat, lon, region)
         if self._cached_station_code:
             self._remember_station_location(lat, lon)
