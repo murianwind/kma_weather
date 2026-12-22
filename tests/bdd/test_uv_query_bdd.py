@@ -18,6 +18,10 @@ RESPONSES = {  # 장애·자료 없음·미신청 응답 모음
     "자료 없음(resultCode 03)": {"response": {"header": {
         "resultCode": "03", "resultMsg": "NODATA_ERROR"}}},
     "HTTP 5xx 오류": {"_http_error": "504"},
+    "응답 없음": None,
+    "일일 요청 한도 초과(resultCode 22)": {"response": {"header": {
+        "resultCode": "22", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"}}},
+    "결과 코드 없는 응답": {"response": {"body": {"items": {"item": [{"h0": "5"}]}}}},
 }
 
 
@@ -156,3 +160,8 @@ def requested_base_time(world, base_time):
 @then(parsers.parse('요청한 지역코드는 "{area}"이다'))
 def requested_area(world, area):
     assert world.api._fetch.call_args.args[1]["areaNo"] == area
+
+
+@then(parsers.parse('자외선지수 API 승인 표시는 "{mark}"이다'))
+def approval_mark(world, mark):
+    assert ("uv" in world.api._approved_apis) is (mark == "있음")

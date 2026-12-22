@@ -424,6 +424,34 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self.last_update_failed_at = self._now()
         return self._fallback_data()
 
+    def _failed_update_keeping_warning(self, new_data: dict) -> dict:
+        """단기예보를 받지 못한 갱신: 실패로 기록하되, 특보는 이번 조회 결과를 따른다.
+
+        특보는 안전 정보라 직전 값을 계속 보여 주면 새로 발효된 특보를 놓친다.
+        실패 표시와 업데이트 시각은 그대로 두고 특보 값만 바꾼다.
+        - 특보를 받았으면(None 이 아님) 그 값을 쓴다.
+        - 특보도 확인하지 못했으면(None) 직전의 '특보없음'은 확인하지 못한 것(None)으로 바꾸고,
+          발효 중이던 특보는 해제를 확인할 때까지 남긴다.
+        """
+        fallback = self._failed_update()
+        prev_warning = fallback.get("weather", {}).get("warning")
+        warning = (new_data.get("weather") or {}).get("warning")
+        if warning is None and prev_warning != "특보없음":
+            return fallback
+        updated = {**fallback, "weather": {**fallback.get("weather", {}), "warning": warning}}
+        self._cached_data = updated
+        return updated
+
+    async def _save_stores(self) -> None:
+        """승인 API·호출 수·측정소·중기예보 캐시를 저장한다.
+
+        저장 함수들은 쓰기 실패를 로그만 남기고 넘기므로, 저장 실패는 갱신 실패로 보지 않는다.
+        """
+        await self._save_approved_apis()
+        await self._save_api_calls()
+        await self._save_station_cache()
+        await self._save_mid_cache()
+
     # ── 메인 업데이트 ───────────────────────────────────────────────────────
     async def _async_update_data(self) -> dict:
         async with self._update_lock:
@@ -497,6 +525,13 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     self.async_update_listeners()
                     return empty
 
+                # ── 핵심 요청(단기예보) 실패 → 갱신 실패: 직전 값과 업데이트 시각을 그대로 둔다 ──
+                if new_data.get("_short_failed"):
+                    _LOGGER.warning("단기예보를 받지 못해 이번 갱신은 실패로 처리합니다 (직전 값 유지)")
+                    # 이번 주기의 호출 수·새 승인·측정소·중기예보 캐시는 실패와 무관하게 남긴다.
+                    await self._save_stores()
+                    return self._failed_update_keeping_warning(new_data)
+
                 weather = new_data.setdefault("weather", {})
 
                 if "raw_forecast" in new_data:
@@ -558,11 +593,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                 self._cached_data = new_data
                 self._last_update_ok_at = self._now()
                 self.stopped_api = None
-                # 저장 함수들은 쓰기 실패를 로그만 남기고 넘기므로, 저장 실패는 갱신 실패로 보지 않는다.
-                await self._save_approved_apis()
-                await self._save_api_calls()
-                await self._save_station_cache()
-                await self._save_mid_cache()
+                await self._save_stores()
                 self.update_failed = False
                 return new_data
 

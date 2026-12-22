@@ -37,9 +37,39 @@ def api_without_result_code(world):
     world.api._fetch = AsyncMock(return_value={"response": {"body": {"items": {"item": []}}}})
 
 
-@given("기상특보 API 가 응답하지 못한다")
-def api_no_response(world):
-    world.api._fetch = AsyncMock(return_value=None)
+API_FAILURES = {
+    "응답하지 못한다": None,
+    "HTTP 503 오류를 돌려준다": {"_http_error": "503"},
+    "HTTP 429 오류를 돌려준다": {"_http_error": "429"},
+    "일일 요청 한도 초과(resultCode 22)를 돌려준다": {"response": {"header": {"resultCode": "22"}}},
+}
+
+
+@given(parsers.parse('기상특보 API 가 "{failure}"'))
+def api_fails(world, failure):
+    world.api._fetch = AsyncMock(return_value=API_FAILURES[failure])
+
+
+SHAPES = {
+    "건조주의보 한 건이 dict 하나로 온": {
+        "response": {"header": {"resultCode": "00"}, "body": {"items": {"item": DRY_WARNING}}}},
+    "items 가 빈 문자열인": {"response": {"header": {"resultCode": "00"}, "body": {"items": ""}}},
+}
+
+
+@given(parsers.parse('기상특보 API 가 "{shape}" 응답을 준다'))
+def api_shape(world, shape):
+    world.api._fetch = AsyncMock(return_value=SHAPES[shape])
+
+
+@given("기상청 특보 현황 페이지로 확인하지 못한다")
+def page_unconfirmed(world):
+    world.api._fetch_page_warnings_for_area = AsyncMock(return_value=None)
+
+
+@given("기상청 특보 현황 페이지에는 이 구역의 특보가 없다")
+def page_has_none(world):
+    world.api._fetch_page_warnings_for_area = AsyncMock(return_value={})
 
 
 @given("기상특보 API 가 미신청(resultCode 30) 응답을 준다")

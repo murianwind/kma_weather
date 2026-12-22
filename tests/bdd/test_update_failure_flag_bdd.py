@@ -56,10 +56,38 @@ def this_outcome(world, outcome):
         coord._resolve_location = MagicMock(return_value=(None, None))
     elif outcome == "pause_zones 존 안이다":
         coord._resolve_location = MagicMock(return_value=HOME)
+    elif outcome == "단기예보를 받지 못한다":
+        coord.api.fetch_data = AsyncMock(return_value={
+            "weather": {"TMP": 30, "last_updated": "새 시각"}, "air": {}, "pollen": None,
+            "raw_forecast": {}, "_short_failed": True})
     elif outcome == "미신청 응답을 받는다":
         coord.api.fetch_data = AsyncMock(return_value={**SUCCESS, "_short_unsubscribed": True})
     else:
         assert outcome == "성공한다"
+
+
+@given(parsers.parse('이번 갱신에서는 단기예보는 받지 못하고 특보는 "{warning}"를 받는다'))
+def short_failed_with_warning(world, warning):
+    world.coord.api.fetch_data = AsyncMock(return_value={
+        "weather": {"TMP": 30, "warning": warning}, "air": {}, "pollen": None,
+        "raw_forecast": {}, "_short_failed": True})
+
+
+@given(parsers.parse('직전 갱신에서 특보 "{warning}"를 받아 두었다'))
+def previous_warning(world, warning):
+    world.coord._cached_data = {"weather": {"TMP": 25, "warning": warning}, "air": {}}
+
+
+@given("이번 갱신에서는 단기예보와 특보를 모두 받지 못한다")
+def short_and_warning_failed(world):
+    world.coord.api.fetch_data = AsyncMock(return_value={
+        "weather": {"TMP": None, "warning": None}, "air": {}, "pollen": None,
+        "raw_forecast": {}, "_short_failed": True})
+
+
+@given("아직 받아 둔 데이터가 없다")
+def no_cached_data(world):
+    world.coord._cached_data = None
 
 
 @given("저장소에 쓸 때마다 오류가 난다")
@@ -114,6 +142,11 @@ def failure_time(world, failed_at):
 @then(parsers.parse("결과의 기온은 {temp:d}이다"))
 def result_temperature(world, temp):
     assert world.result["weather"]["TMP"] == temp
+
+
+@then(parsers.parse('결과의 특보는 "{warning}"이다'))
+def result_warning(world, warning):
+    assert world.result["weather"].get("warning") == (None if warning == "(없음)" else warning)
 
 
 @then("저장소마다 쓰기를 시도했다")

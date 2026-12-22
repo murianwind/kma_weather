@@ -19,8 +19,6 @@ COUNTER_KEYS = ("단기예보", "중기예보", "에어코리아_측정소", "�
 
 class ApiCallCounterMixin:
     def _init_api_counter(self, hass) -> None:
-        self._api_call_counts: dict[str, int] = dict.fromkeys(COUNTER_KEYS, 0)
-        self._api_call_date: str | None = None
         self._api_call_store = Store(hass, version=1, key=f"{DOMAIN}_global_api_calls")
         self._api_call_store_loaded = False
         self._inject_counter()
@@ -44,9 +42,6 @@ class ApiCallCounterMixin:
             shared["last_reason"] = reason
             if key in shared:
                 shared[key] += 1
-            self._api_call_date = now_date
-            if key in self._api_call_counts:
-                self._api_call_counts[key] = shared[key]
             self.hass.async_create_task(self._notify_api_counter_listeners())
         self.api._call_counter_ref = _increment
 
@@ -61,22 +56,21 @@ class ApiCallCounterMixin:
                 if stored.get("date") == today:
                     shared = self._shared_counts
                     if shared.get("date") != today:
-                        for key in self._api_call_counts:
-                            val = int(stored.get(key, 0))
-                            self._api_call_counts[key] = val
-                            shared[key] = val
+                        for key in COUNTER_KEYS:
+                            shared[key] = int(stored.get(key, 0))
                         shared["date"] = today
-                        self._api_call_date = today
-                        _LOGGER.debug("API 호출 카운터 복구 성공: %s", self._api_call_counts)
+                        _LOGGER.debug("API 호출 카운터 복구 성공: %s", shared)
         except Exception as e:
             _LOGGER.debug("API 호출 카운터 복구 실패 (무시): %s", e)
         self._api_call_store_loaded = True
 
     async def _save_api_calls(self) -> None:
+        # 모든 항목(기기)이 같은 저장소에 쓰므로, 항목별 사본이 아니라 함께 쓰는 공유 카운터를 그대로 저장한다.
+        shared = self._shared_counts
         try:
             await self._api_call_store.async_save({
-                "date": self._api_call_date or datetime.now(self.api.tz).strftime("%Y%m%d"),
-                **self._api_call_counts,
+                "date": shared.get("date") or datetime.now(self.api.tz).strftime("%Y%m%d"),
+                **{key: shared.get(key, 0) for key in COUNTER_KEYS},
             })
         except Exception as e:
             _LOGGER.debug("API 호출 카운터 저장 실패: %s", e)

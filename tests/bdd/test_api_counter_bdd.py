@@ -42,6 +42,18 @@ def legacy_stop_marker(world, name):
     world.coord._shared_counts["api_중지"] = name
 
 
+@given(parsers.parse("오늘 다른 기기들이 단기예보 {short:d}회와 기상특보 {warn:d}회를 호출해 두었다"))
+def counted_by_other_devices(world, short, warn):
+    world.coord = make_coordinator()
+    shared = world.coord._shared_counts
+    shared["단기예보"], shared["기상특보"], shared["date"] = short, warn, "20260102"
+    world.saved = {}
+
+    async def save(data):
+        world.saved = data
+    world.coord._api_call_store = MagicMock(async_save=save)
+
+
 @given("다른 기기의 코디네이터가 알림을 받다가 오류를 낸다")
 def other_coordinator_fails(world):
     world.coord = make_coordinator()
@@ -71,6 +83,12 @@ def first_call_today(world):
 def first_call_today_with_reason(world, reason):
     world.coord._inject_counter(reason)
     first_call_today(world)
+
+
+@when("이 기기가 호출 수를 저장한다")
+def save_counts(world):
+    with freeze_time("2026-01-02 10:00:00+09:00"):
+        run(world.coord._save_api_calls())
 
 
 @when("API 호출 카운터 알림을 보낸다")
@@ -121,3 +139,13 @@ def counted_day(world, day):
 @then(parsers.parse('마지막 호출 이유는 "{reason}" 이다'))
 def last_reason(world, reason):
     assert world.coord._shared_counts["last_reason"] == reason
+
+
+@then(parsers.parse("저장된 {name} 호출 수는 {n:d} 이다"))
+def saved_count(world, name, n):
+    assert world.saved[name] == n
+
+
+@then(parsers.parse('저장된 집계일은 "{day}" 이다'))
+def saved_day(world, day):
+    assert world.saved["date"] == day

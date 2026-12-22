@@ -91,6 +91,11 @@ def short_wind_only_at_15(world):
         ("1200", "SKY", "1"), ("1200", "PTY", "0"), ("1500", "WSD", "3.0")))
 
 
+@given("단기예보 API 가 승인되어 있고 예보 항목이 빈 문자열로 온다")
+def short_items_empty_string(world):
+    approve_short(world, {"response": {"header": {"resultCode": "00"}, "body": {"items": ""}}})
+
+
 @given("단기예보 API 가 승인되어 있지만 조회하면 오류가 난다")
 def short_fails(world):
     approve_short(world, error=Exception("네트워크 오류"))
@@ -226,3 +231,8 @@ def reason_unchanged(world):
 @then("첫 기기는 기상청을 호출하지 않는다")
 def first_device_skips_api(world):
     assert world["coordinator"].api.fetch_data.await_count == 0
+
+
+@then("단기예보 조회 실패 경고는 남지 않았다")
+def no_short_failure_warning(caplog):
+    assert not [r for r in caplog.records if "천문 액션 단기예보 조회 실패" in r.getMessage()]
