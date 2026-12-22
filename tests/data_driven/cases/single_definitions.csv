@@ -4,3 +4,4 @@ id,이름,정의_파일
 SD01,MOBILE_ENTITY_DOMAINS,const.py
 SD02,is_mobile_entity,const.py
 SD03,entity_prefix,const.py
+SD04,short_base_time,const.py

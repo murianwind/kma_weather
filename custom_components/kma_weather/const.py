@@ -1,6 +1,7 @@
 """Constants for the KMA Weather integration."""
 import hashlib
 import math
+from datetime import datetime, timedelta
 
 from homeassistant.util import slugify
 
@@ -23,6 +24,23 @@ def location_entity(entry) -> str:
     위치를 "없음"(HA 기본 위치)으로 바꾸려면 항목을 다시 추가한다.
     """
     return entry.options.get(CONF_LOCATION_ENTITY) or entry.data.get(CONF_LOCATION_ENTITY) or ""
+
+
+# 단기예보 발표 시각(KST). 발표 10분 뒤부터 조회한다.
+SHORT_BASE_HOURS = (2, 5, 8, 11, 14, 17, 20, 23)
+SHORT_BASE_DELAY = timedelta(minutes=10)
+
+
+def short_base_time(now: datetime) -> tuple[str, str]:
+    """지금 조회할 단기예보 발표 회차 (base_date "YYYYMMDD", base_time "HH00").
+
+    단기예보 갱신·API 키 검사·천문 액션이 모두 이 규칙을 쓴다. 02시 회차 전(02:09까지)은 전날 23시 회차다.
+    """
+    adj = now - SHORT_BASE_DELAY
+    past = [h for h in SHORT_BASE_HOURS if h <= adj.hour]
+    if past:
+        return adj.strftime("%Y%m%d"), f"{past[-1]:02d}00"
+    return (adj - timedelta(days=1)).strftime("%Y%m%d"), f"{SHORT_BASE_HOURS[-1]:02d}00"
 
 
 def entity_prefix(entry) -> str:

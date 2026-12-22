@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from . import geocoding
-from .const import haversine as _haversine_fn, safe_float as _safe_float
+from .const import haversine as _haversine_fn, safe_float as _safe_float, short_base_time
 
 _LOGGER = logging.getLogger(__name__)
 # 에어코리아 대기질 보완(측정소코드 확보 + realSearch/getRealChart) 전용
@@ -255,7 +255,8 @@ class KMAWeatherAPI:
         self.tz = ZoneInfo("Asia/Seoul")
         self.lat = self.lon = self.nx = self.ny = None
 
-        self._address_cache: tuple[tuple[float, float], str, bool, float] | None = None  # (좌표, 주소, 찾았는지, 시각)
+        # (좌표, 주소, 찾았는지, 시각, 시/도명)
+        self._address_cache: tuple[tuple[float, float], str, bool, float, str] | None = None
         self._cached_station: str | None = None
         self._cached_station_lat: float | None = None
         self._cached_station_lon: float | None = None
@@ -543,14 +544,18 @@ class KMAWeatherAPI:
         실패에는 일시적 네트워크 오류와 "정상 응답이지만 주소 성분이 비어 있음"이 모두 포함되며,
         둘 다 5분 동안은 좌표 문자열로 표시된다. 저장하는 좌표는 마지막 하나뿐이다(이동형 기기는 갱신마다
         좌표가 바뀌므로 여러 개를 두어도 얻는 것이 거의 없다)."""
+        return (await self._lookup_address(lat, lon))[0]
+
+    async def _lookup_address(self, lat: float, lon: float) -> tuple[str, str]:
+        """(주소, 시/도명). 캐시 규칙은 _get_address 와 같다."""
         key = (round(lat, 4), round(lon, 4))
         cached = self._address_cache
         if cached and cached[0] == key and (cached[2] or _monotonic() - cached[3] < _ADDRESS_RETRY_INTERVAL):
-            return cached[1]
+            return cached[1], cached[4]
         user_agent = await geocoding.user_agent(self.hass)
-        address, found = await geocoding.reverse_address(self._fetch, user_agent, lat, lon)
-        self._address_cache = (key, address, found, _monotonic())
-        return address
+        address, found, region = await geocoding.reverse_address(self._fetch, user_agent, lat, lon)
+        self._address_cache = (key, address, found, _monotonic(), region)
+        return address, region
 
     async def _get_air_quality(self, lat: float, lon: float) -> dict:
         """
@@ -671,10 +676,9 @@ class KMAWeatherAPI:
         """
         if self._cached_station_code:
             return
-        # 역지오코딩 결과에 시/구/동이 하나도 없으면 빈 문자열이 오므로 안전하게 꺼낸다
-        address_parts = (await self._get_address(lat, lon)).split() if lat is not None and lon is not None else []
-        city_name = address_parts[0] if address_parts else ""
-        self._cached_station_code = await self._discover_airkorea_station_code(lat, lon, city_name)
+        # 시/도명은 역지오코딩의 province(없으면 city). 주소를 찾지 못하면 빈 문자열이다.
+        region = (await self._lookup_address(lat, lon))[1] if lat is not None and lon is not None else ""
+        self._cached_station_code = await self._discover_airkorea_station_code(lat, lon, region)
         if self._cached_station_code:
             self._remember_station_location(lat, lon)
 
@@ -762,20 +766,12 @@ class KMAWeatherAPI:
         return "매우나쁨"
 
     async def _get_short_term(self, now: datetime) -> dict | None:
-        adj = now - timedelta(minutes=10)
-        hour = adj.hour
-
-        if hour < 2:
-            base_h = 20
-            base_d = (adj - timedelta(days=1)).strftime("%Y%m%d")
-        else:
-            base_h = max(h for h in [2, 5, 8, 11, 14, 17, 20] if h <= hour)
-            base_d = adj.strftime("%Y%m%d")
+        base_d, base_t = short_base_time(now)
 
         data = await self._fetch(
             "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst",
             {"serviceKey": self.api_key, "dataType": "JSON",
-             "base_date": base_d, "base_time": f"{base_h:02d}00",
+             "base_date": base_d, "base_time": base_t,
              "nx": self.nx, "ny": self.ny, "numOfRows": 1500},
         )
         code = self._extract_result_code(data)
@@ -1308,61 +1304,68 @@ class KMAWeatherAPI:
                 val = items[0].get(fallback, "")
             return _POLLEN_GRADE.get(str(val)) if val else None
 
-        async def _get_grade(kind: str) -> str | None:
+        async def _get_grade(kind: str) -> tuple[str | None, str | None]:
+            """(등급, 그 값을 받은 발표 회차 YYYYMMDDHH). 비시즌·조회 실패면 회차는 None."""
             if not in_season[kind]:
-                return "좋음"
+                return "좋음", None
 
             c = self._pollen_cache[kind]
+            today_src = today_str + "06"   # '오늘' 캐시는 오늘 06시 발표에서만 채운다
+
+            def _tomorrow():
+                # '내일' 캐시는 전날 18시 발표(=오늘 값)나 오늘 18시 발표(=내일 값)에서 채운다.
+                if c["tomorrow"] is None:
+                    return None, None
+                return c["tomorrow"], c.get("tomorrow_src") or prev_str + "18"
+
+            def _set_tomorrow(g: str, src: str) -> None:
+                c["tomorrow"], c["tomorrow_date"], c["tomorrow_src"] = g, today_str, src
 
             if h < 7:
                 if c["tomorrow"] is None:
                     g = await _fetch_one(kind, prev_str + "18", "tomorrow")
-                    if g == "UNSUB": return "UNSUB"
+                    if g == "UNSUB": return "UNSUB", None
                     if g is not None:
-                        c["tomorrow"] = g
-                        c["tomorrow_date"] = today_str
-                return c["tomorrow"]
+                        _set_tomorrow(g, prev_str + "18")
+                return _tomorrow()
 
             else:
                 if c["today"] is not None:
                     if h >= 19 and c["tomorrow_date"] != today_str:
                         g = await _fetch_one(kind, today_str + "18", "tomorrow")
-                        if g == "UNSUB": return "UNSUB"
+                        if g == "UNSUB": return "UNSUB", None
                         if g is not None:
-                            c["tomorrow"] = g
-                            c["tomorrow_date"] = today_str
+                            _set_tomorrow(g, today_str + "18")
                         else:
                             c["tomorrow"] = None
                             c["tomorrow_date"] = None
-                    return c["today"]
+                    return c["today"], today_src
 
                 if c["today_date"] != today_str:
                     g = await _fetch_one(kind, today_str + "06", "today")
-                    if g == "UNSUB": return "UNSUB"
+                    if g == "UNSUB": return "UNSUB", None
                     if g is not None:
                         c["today"] = g
                         c["today_date"] = today_str
                         if h >= 19 and c["tomorrow_date"] != today_str:
                             tg = await _fetch_one(kind, today_str + "18", "tomorrow")
                             if tg is not None and tg != "UNSUB":
-                                c["tomorrow"] = tg
-                                c["tomorrow_date"] = today_str
-                        return c["today"]
+                                _set_tomorrow(tg, today_str + "18")
+                        return c["today"], today_src
 
                 if c["tomorrow"] is None:
                     g = await _fetch_one(kind, prev_str + "18", "tomorrow")
-                    if g == "UNSUB": return "UNSUB"
+                    if g == "UNSUB": return "UNSUB", None
                     if g is not None:
-                        c["tomorrow"] = g
-                        c["tomorrow_date"] = today_str
-                return c["tomorrow"]
+                        _set_tomorrow(g, prev_str + "18")
+                return _tomorrow()
 
         try:
-            pine_g = await _get_grade("pine")
+            pine_g, pine_src = await _get_grade("pine")
             await asyncio.sleep(1.2)
-            oak_g = await _get_grade("oak")
+            oak_g, oak_src = await _get_grade("oak")
             await asyncio.sleep(1.2)
-            grass_g = await _get_grade("grass")
+            grass_g, grass_src = await _get_grade("grass")
 
             # 시즌 중인 항목의 실제 API 조회에서 미신청/구독 해지가 확인되면
             # (자잘한 "이 시점 데이터 없음"과 구분되는 진짜 해지 신호이므로)
@@ -1387,7 +1390,14 @@ class KMAWeatherAPI:
             ]
             worst = max(season_known, key=lambda g: order.index(g)) if season_known else None
 
-            ann = _ann(today_str, 18 if h >= 19 else 6)
+            # 발표 문구는 돌려주는 값을 받은 발표 회차로 만든다(종류마다 다르면 가장 최근 회차).
+            # 받은 값이 하나도 없으면 지금 시각 기준 회차로 둔다.
+            sources = [src for src in (pine_src, oak_src, grass_src) if src]
+            if sources:
+                latest = max(sources)
+                ann = _ann(latest[:8], int(latest[8:]))
+            else:
+                ann = _ann(today_str, 18 if h >= 19 else 6)
 
             return {
                 "pine":  pine_g  if pine_g  is not None else ("좋음" if not in_season["pine"]  else None),
@@ -1827,8 +1837,6 @@ class KMAWeatherAPI:
             if i == 0:
                 weather_data["wf_am_today"] = wf_am
                 weather_data["wf_pm_today"] = wf_pm
-                weather_data["_raw_today_max"] = t_max
-                weather_data["_raw_today_min"] = t_min
             elif i == 1:
                 weather_data.update({
                     "TMX_tomorrow": t_max, "TMN_tomorrow": t_min,

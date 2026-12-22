@@ -2,6 +2,7 @@
 
   moon_phase_name.csv      달 위상각 → 8단계 이름 (45° 경계)
   sun_time_prefix.csv      지금 이후 천문 시각의 "오늘/내일" 접두어
+  relative_time_label.csv  천문 시각 표시의 "오늘/내일/모레" (날짜 차이)
   observation_condition.csv 날씨·주야간·달·풍속 → 관측 조건 등급과 판단사유
   astronomy_ready.csv      시간 척도·천체력 읽힘 여부 → 천문 계산 준비 여부
 태양·달 위치는 skyfield 와 de440s.bsp 로 실제 계산한다 (없으면 해당 테스트는 건너뜀).
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.kma_weather.astronomy import AstronomyMixin
+from custom_components.kma_weather.astronomy import AstronomyMixin, format_relative_time
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
 from testkit.astro import SF_EPH, SF_TS, needs_skyfield
 from testkit.tables import read_csv, table_params
@@ -117,3 +118,17 @@ def test_astronomy_ready(row):
 
     assert astro.astronomy_ready is (row["기대"] == "O")
 
+
+
+# ── 천문 시각 표시: 오늘/내일/모레 ───────────────────────────────────────────
+@pytest.mark.parametrize("row", table_params(read_csv("relative_time_label.csv"), lambda r: r["분류"]))
+def test_relative_time_label(row):
+    """
+    [Given] 오늘 날짜와 천문 시각
+    [When]  표시 문구를 만든다
+    [Then]  날짜 차이에 따라 "오늘/내일/모레 HH:MM" 이다 (모레 시각이 "내일"로 보이지 않는다)
+    """
+    today = datetime.strptime(row["오늘"], "%Y-%m-%d").date()
+    at = datetime.strptime(row["시각"], "%Y-%m-%d %H:%M").replace(tzinfo=TZ)
+
+    assert format_relative_time(at, today) == row["기대"]

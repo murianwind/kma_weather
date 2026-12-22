@@ -63,3 +63,14 @@ def test_weather_text_sensor_icon(row, sensor_type):
 
     expected = SENSOR_TYPES[sensor_type][2] if row["기대_아이콘"] == "(센서 기본)" else row["기대_아이콘"]
     assert sensor.icon == expected
+
+
+def test_sensor_does_not_restore_previous_state():
+    """
+    [Then] 센서는 재시작 전 상태를 복원하지 않는다.
+           옛 날씨 값이 현재 값처럼 보일 수 있어, 첫 갱신 전에는 값을 비워 둔다 (사용자 결정, 점검 이슈 #103).
+    """
+    from homeassistant.helpers.restore_state import RestoreEntity
+
+    assert not issubclass(KMACustomSensor, RestoreEntity)
+    assert "async_added_to_hass" not in KMACustomSensor.__dict__

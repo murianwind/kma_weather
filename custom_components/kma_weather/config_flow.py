@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 import voluptuous as vol
 import aiohttp
@@ -12,7 +12,7 @@ from urllib.parse import unquote
 from .const import (
     DOMAIN, CONF_API_KEY, CONF_LOCATION_ENTITY,
     CONF_PREFIX, CONF_EXPIRE_DATE, CONF_APPLY_DATE, MOBILE_ENTITY_DOMAINS, entry_unique_id, is_mobile_entity,
-    is_valid_prefix, location_entity as entry_location_entity,
+    is_valid_prefix, location_entity as entry_location_entity, short_base_time,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,12 +42,7 @@ async def _validate_api_key(hass, api_key: str) -> str | None:
         decoded_key = unquote(api_key)
 
         # 단기예보 API로 테스트 호출 (서울 격자 좌표, 날짜/시간은 무관)
-        tz = ZoneInfo("Asia/Seoul")
-        now = datetime.now(tz)
-        adj = now - timedelta(minutes=10)
-        valid_hours = [h for h in [2, 5, 8, 11, 14, 17, 20, 23] if h <= adj.hour]
-        base_h = max(valid_hours) if valid_hours else 23
-        base_d = adj.strftime("%Y%m%d") if valid_hours else (adj - timedelta(days=1)).strftime("%Y%m%d")
+        base_d, base_t = short_base_time(datetime.now(ZoneInfo("Asia/Seoul")))
 
         async with session.get(
             "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst",
@@ -55,7 +50,7 @@ async def _validate_api_key(hass, api_key: str) -> str | None:
                 "serviceKey": decoded_key,
                 "dataType": "JSON",
                 "base_date": base_d,
-                "base_time": f"{base_h:02d}00",
+                "base_time": base_t,
                 "nx": 60,
                 "ny": 127,
                 "numOfRows": 1,

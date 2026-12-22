@@ -15,9 +15,11 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from freezegun import freeze_time
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kma_weather.api_kma import KMAWeatherAPI, KOR_TO_CONDITION
+from custom_components.kma_weather.config_flow import _validate_api_key
 from custom_components.kma_weather.const import DOMAIN
 from custom_components.kma_weather.coordinator import KMAWeatherUpdateCoordinator
 from custom_components.kma_weather.sensor import KMACustomSensor
@@ -264,6 +266,39 @@ def test_short_term_base_time(row):
     expected_date = (datetime(2026, 4, 11) + timedelta(days=int(row["기대_날짜"]))).strftime("%Y%m%d")
     assert (api.sent[0]["base_date"], api.sent[0]["base_time"]) == (expected_date, row["기대_시각"])
     assert (api.sent[0]["nx"], api.sent[0]["ny"]) == (60, 127)
+
+
+class _KeyCheckResponse:
+    status = 200
+
+    async def json(self, content_type=None):
+        return {"response": {"header": {"resultCode": "00"}}}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+@pytest.mark.parametrize("row", table_params(read_csv("short_base_time.csv"), lambda r: r["분류"]))
+def test_api_key_check_uses_the_same_short_base_time(row):
+    """
+    [Given] 현재 시각 (회차 전환 직전·직후, 자정 전후)
+    [When]  설정 화면이 API 키를 검사한다 (단기예보 1건 조회)
+    [Then]  요청 회차가 단기예보 갱신과 같은 표의 회차이다 (세 곳이 한 규칙을 쓴다)
+    """
+    sent = []
+    session = MagicMock()
+    session.get = lambda url, params, timeout: sent.append(params) or _KeyCheckResponse()
+    hour, minute = map(int, row["현재"].split(":"))
+
+    with patch("custom_components.kma_weather.config_flow.aiohttp_client.async_get_clientsession",
+               return_value=session), freeze_time(kst(2026, 4, 11, hour, minute)):
+        assert run(_validate_api_key(MagicMock(), "key")) is None
+
+    expected_date = (datetime(2026, 4, 11) + timedelta(days=int(row["기대_날짜"]))).strftime("%Y%m%d")
+    assert (sent[0]["base_date"], sent[0]["base_time"]) == (expected_date, row["기대_시각"])
 
 
 RESPONSE_BODIES = {
