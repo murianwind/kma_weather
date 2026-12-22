@@ -45,6 +45,27 @@ def unsubscribed_update(world, api, address, warning):
         "air": {}, "pollen": None, "raw_forecast": {}, UNSUB_FLAG[api]: True})
 
 
+@given(parsers.parse('이번 갱신에서 {api} 미신청이 감지되고 현재 날씨 "{condition}", 풍속 "{wsd}"을 받는다'))
+def unsubscribed_with_weather(world, api, condition, wsd):
+    world.coord.api.fetch_data = AsyncMock(return_value={
+        "weather": {"current_condition": condition, "current_condition_kor": "비", "WSD": wsd,
+                    "address": "서울특별시 중구", "warning": "특보없음"},
+        "air": {}, "pollen": None, "raw_forecast": {}, UNSUB_FLAG[api]: True})
+    world.coord._eval_observation = MagicMock(return_value=("관측불가", {}))
+
+
+@given(parsers.parse('직전 갱신에서 특보 "{warning}"를 받아 두었다'))
+def previous_warning(world, warning):
+    world.coord._cached_data = {"weather": {"warning": warning}, "air": {}}
+
+
+@given("이번 갱신에서 단기예보 미신청이 감지되고 특보 조회는 실패한다")
+def unsubscribed_warning_failed(world):
+    world.coord.api.fetch_data = AsyncMock(return_value={
+        "weather": {"address": "서울특별시 중구", "warning": None},
+        "air": {}, "pollen": None, "raw_forecast": {}, "_short_unsubscribed": True})
+
+
 # ── 만일 (When) ──────────────────────────────────────────────────────────────
 @when("갱신한다")
 def refresh(world):
@@ -59,7 +80,20 @@ def result_address(world, address):
 
 @then(parsers.parse('결과의 특보는 "{warning}"이다'))
 def result_warning(world, warning):
-    assert world.result["weather"]["warning"] == warning
+    assert world.result["weather"].get("warning") == (None if warning == "(없음)" else warning)
+
+
+@then(parsers.parse('관측 조건 판단에 쓴 현재 날씨는 "{condition}", 풍속은 "{wsd}"이다'))
+def observation_inputs(world, condition, wsd):
+    used = world.coord._eval_observation.call_args.args[0]
+    expected = (None if condition == "(없음)" else condition, None if wsd == "(없음)" else wsd)
+    assert (used.get("current_condition"), used.get("WSD")) == expected
+
+
+@then("결과에 예보 값(현재 날씨·풍속)은 없다")
+def no_current_weather(world):
+    weather = world.result["weather"]
+    assert not {"current_condition", "current_condition_kor", "WSD"} & set(weather)
 
 
 @then(parsers.parse('결과의 일출은 "{sunrise}"이다'))
