@@ -159,8 +159,11 @@ async def _request_search(hass: HomeAssistant, address: str) -> GeocodeResult:
 
 async def reverse_address(
     fetch: Callable[..., Awaitable[dict | None]], user_agent: str, lat: float, lon: float
-) -> tuple[str, bool]:
-    """좌표의 주소를 찾는다. 반환: (주소 또는 좌표 문자열, 주소를 찾았는지).
+) -> tuple[str, bool, str]:
+    """좌표의 주소를 찾는다. 반환: (주소 또는 좌표 문자열, 주소를 찾았는지, 시/도명).
+
+    시/도명은 province(도), 없으면 city(특별·광역시)다. 주소 문자열은 city 가 있으면 province 를 버리므로
+    (예: "화성시 …") 시/도가 필요한 곳(에어코리아 측정소 찾기)은 이 값을 쓴다. 찾지 못하면 빈 문자열.
 
     fetch: 재시도·제한 시간을 맡는 요청 함수(KMAWeatherAPI._fetch). 실패하면 None 또는 {"_http_error": ...}.
     호출 간격은 첫 요청에만 적용한다. fetch 의 재시도는 3초(429·5xx는 10초) 뒤에 한 번이라 1초 간격을 넘는다.
@@ -181,7 +184,7 @@ async def reverse_address(
                 parts.get("suburb", parts.get("village", "")),
             ) if p).strip()
             if address:
-                return address, True
+                return address, True, parts.get("province") or parts.get("city") or ""
     except Exception as err:  # noqa: BLE001 - 어떤 실패든 좌표 문자열로 대신한다
         _LOGGER.debug("주소 역지오코딩 실패 (좌표로 대체): %s", err)
-    return f"{lat:.4f}, {lon:.4f}", False
+    return f"{lat:.4f}, {lon:.4f}", False, ""

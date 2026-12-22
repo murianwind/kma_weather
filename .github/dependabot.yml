@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # 워크플로에서 커밋 SHA 로 고정한 액션(hacs/action 등)을 매주 확인해 갱신 PR 을 올린다.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

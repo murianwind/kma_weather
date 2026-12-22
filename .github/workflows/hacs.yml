@@ -18,7 +18,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: HACS Action
-        uses: hacs/action@main
+        # 변하는 main 대신 검증한 커밋으로 고정한다 (릴리스가 이 검사를 필수 조건으로 쓴다). 갱신은 Dependabot 이 PR 로 올린다.
+        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
         with:
           category: integration
         env:

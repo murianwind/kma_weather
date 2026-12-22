@@ -14,9 +14,18 @@ except ImportError:
     SKYFIELD_OK = False
 
 from .api_kma import _response_items
-from .const import convert_grid, safe_float as _safe_float
+from .const import convert_grid, safe_float as _safe_float, short_base_time
 
 _LOGGER = logging.getLogger(__name__)
+
+# 천문 시각은 이틀 뒤까지 찾는다(월출·월몰이 없는 날이 끼면 모레 시각이 나온다).
+_RELATIVE_DAY_LABELS = {0: "오늘", 1: "내일", 2: "모레"}
+
+
+def format_relative_time(t: datetime, today) -> str:
+    """천문 시각 표시: 오늘 날짜와의 차이로 "오늘/내일/모레 HH:MM"."""
+    label = _RELATIVE_DAY_LABELS.get((t.date() - today).days, t.strftime("%m/%d"))
+    return f"{label} {t.strftime('%H:%M')}"
 
 # skyfield 객체 전역 캐시 (프로세스당 1회 로드하여 테스트 속도 및 안정성 확보)
 _SF_TS = None
@@ -81,10 +90,6 @@ class AstronomyMixin:
             sf_loc = _wgs84.latlon(lat, lon)
             result = {}
 
-            def _fmt(t: datetime) -> str:
-                prefix = "오늘" if t.date() == today else "내일"
-                return f"{prefix} {t.strftime('%H:%M')}"
-
             def _ts_range(dd):
                 t0 = self._sf_ts.from_datetime(
                     datetime(dd.year, dd.month, dd.day, 0, 0, tzinfo=tz))
@@ -99,9 +104,9 @@ class AstronomyMixin:
                     local_t = t.astimezone(tz)
                     if local_t > now:
                         if e and "sunrise" not in result:
-                            result["sunrise"] = _fmt(local_t)
+                            result["sunrise"] = format_relative_time(local_t, today)
                         elif not e and "sunset" not in result:
-                            result["sunset"] = _fmt(local_t)
+                            result["sunset"] = format_relative_time(local_t, today)
                 if "sunrise" in result and "sunset" in result:
                     break
 
@@ -116,7 +121,7 @@ class AstronomyMixin:
                     if local_t > now:
                         key = _TW_MAP.get((prev_e, int(cur_e)))
                         if key and key not in result:
-                            result[key] = _fmt(local_t)
+                            result[key] = format_relative_time(local_t, today)
                     prev_e = int(cur_e)
                 if all(k in result for k in ("dawn", "dusk", "astro_dawn", "astro_dusk")):
                     break
@@ -141,8 +146,8 @@ class AstronomyMixin:
                             next_set = local_t
                 if next_rise and next_set:
                     break
-            result["moonrise"] = _fmt(next_rise) if next_rise else None
-            result["moonset"]  = _fmt(next_set)  if next_set  else None
+            result["moonrise"] = format_relative_time(next_rise, today) if next_rise else None
+            result["moonset"]  = format_relative_time(next_set, today)  if next_set  else None
 
             self._sun_times      = result
             _LOGGER.debug("천문 시각 갱신: %s (lat=%.4f, lon=%.4f)", today, lat, lon)
@@ -384,16 +389,12 @@ class AstronomyMixin:
             if "short" in self.api._approved_apis:
                 try:
                     nx, ny = convert_grid(lat, lon)
-                    now_kst = datetime.now(tz)
-                    adj = now_kst - timedelta(minutes=10)
-                    valid_hours = [h for h in [2, 5, 8, 11, 14, 17, 20, 23] if h <= adj.hour]
-                    base_h = max(valid_hours) if valid_hours else 23
-                    base_d = adj.strftime("%Y%m%d") if valid_hours else (adj - timedelta(days=1)).strftime("%Y%m%d")
+                    base_d, base_t = short_base_time(datetime.now(tz))
 
                     short_data = await self.api._fetch(
                         "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst",
                         {"serviceKey": self.api.api_key, "dataType": "JSON",
-                         "base_date": base_d, "base_time": f"{base_h:02d}00",
+                         "base_date": base_d, "base_time": base_t,
                          "nx": nx, "ny": ny, "numOfRows": 1500},
                     )
                     items = _response_items(short_data)

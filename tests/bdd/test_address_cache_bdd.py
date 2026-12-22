@@ -28,6 +28,15 @@ def nominatim_answers(world, address):
     world.api._fetch.return_value = {"address": {"city": city, "borough": district}}
 
 
+@given(parsers.parse('Nominatim 이 시/도 "{province}", 시 "{city}"를 알려 준다'))
+def nominatim_answers_province(world, province, city):
+    parts = {"city": city, "borough": "봉담읍"}
+    if province != "(없음)":
+        parts["province"] = province
+    world.api._fetch.return_value = {"address": parts}
+    world.api._discover_airkorea_station_code = AsyncMock(return_value=None)
+
+
 @given("Nominatim 이 주소 성분이 빈 응답을 준다")
 def nominatim_empty_address(world):
     world.api._fetch.return_value = {"address": {}}
@@ -73,6 +82,13 @@ def ensure_code(world, lat, lon):
     run(world.api._ensure_station_code(lat, lon))
 
 
+@when(parsers.parse('{seconds:d}초 뒤 Nominatim 이 시/도 "{province}", 시 "{city}"를 알려 주고 같은 좌표의 측정소코드를 다시 확보하려 한다'))
+def retry_code_later(world, seconds, province, city):
+    world.clock["now"] += seconds
+    world.api._fetch.return_value = {"address": {"province": province, "city": city, "borough": "봉담읍"}}
+    run(world.api._ensure_station_code(37.2, 126.8))
+
+
 # ── 그러면 (Then) ────────────────────────────────────────────────────────────
 @then(parsers.parse("Nominatim 요청은 {count:d}번이다"))
 def request_count(world, count):
@@ -82,3 +98,14 @@ def request_count(world, count):
 @then(parsers.parse('주소는 "{expected}"이다'))
 def address_is(world, expected):
     assert world.address == expected
+
+
+@then(parsers.parse('측정소코드 조회에 넘긴 시/도는 "{name}"이다'))
+def discover_region(world, name):
+    assert world.api._discover_airkorea_station_code.call_args.args[2] == name
+
+
+@then("측정소코드 조회는 하지 않았다")
+def discover_not_called(world):
+    world.api._discover_airkorea_station_code.assert_not_called()
+    assert world.api._cached_station_code is None

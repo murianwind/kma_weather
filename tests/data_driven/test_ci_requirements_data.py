@@ -100,3 +100,32 @@ def test_find_requirement_reads_extras_and_ignores_similar_names(lines, expected
 def test_unreadable_python_version_fails_with_clear_message(version):
     with pytest.raises(AssertionError, match="python-version"):
         python_major_minor(version)
+
+
+# ── 검증 액션 고정 ───────────────────────────────────────────────────────────
+HACS_WORKFLOW = ROOT / ".github" / "workflows" / "hacs.yml"
+DEPENDABOT = ROOT / ".github" / "dependabot.yml"
+COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def action_refs(workflow, action):
+    """워크플로에서 action(예: hacs/action)을 쓰는 단계의 @ 뒤 참조 목록."""
+    return [
+        str(step["uses"]).split("@", 1)[1]
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith(f"{action}@")
+    ]
+
+
+def test_hacs_validation_action_is_pinned_to_commit_sha():
+    """릴리스가 필수 검사로 쓰는 HACS 검증은 변하는 main 브랜치가 아니라 검증한 커밋 SHA 로 고정한다."""
+    refs = action_refs(yaml.safe_load(HACS_WORKFLOW.read_text(encoding="utf-8")), "hacs/action")
+    assert refs and all(COMMIT_SHA.match(ref) for ref in refs), refs
+
+
+def test_dependabot_keeps_pinned_actions_updated():
+    """SHA 로 고정한 액션은 Dependabot(github-actions)이 갱신 PR 을 올린다."""
+    config = yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
+    ecosystems = {(u["package-ecosystem"], u["directory"]) for u in config["updates"]}
+    assert ("github-actions", "/") in ecosystems, ecosystems
