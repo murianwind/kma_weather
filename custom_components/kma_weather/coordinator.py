@@ -424,6 +424,25 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         self.last_update_failed_at = self._now()
         return self._fallback_data()
 
+    def _add_update_info(self, weather: dict, lat: float, lon: float, nx, ny, warn_area_code) -> None:
+        """예보와 무관하게 갱신마다 채우는 값: 업데이트 시각·위치 진단값·천문(일출·달)·관측 조건.
+
+        관측 조건은 날씨 값(현재 날씨·풍속)도 보므로 예보 값을 다 채운 뒤에 부른다.
+        """
+        weather.update({
+            "last_updated": datetime.now(timezone.utc),
+            "debug_nx": nx,
+            "debug_ny": ny,
+            "debug_lat": lat,
+            "debug_lon": lon,
+            "debug_warn_area_code": warn_area_code,
+        })
+        now = datetime.now(self.api.tz)
+        weather.update(self._calc_sun_times(lat, lon, now))
+        obs_cond, obs_attrs = self._eval_observation(weather, now, lat, lon)
+        weather["observation_condition"] = obs_cond
+        weather["observation_attrs"] = obs_attrs
+
     def _failed_update_keeping_warning(self, new_data: dict) -> dict:
         """단기예보를 받지 못한 갱신: 실패로 기록하되, 특보는 이번 조회 결과를 따른다.
 
@@ -512,18 +531,24 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     self._daily_date = self._daily_max_temp = self._daily_min_temp = None
                     self._wf_am_today = self._wf_pm_today = None
                     self.stopped_api = which
-                    # 예보(weather)만 비우고, 다른 API 값(대기질·꽃가루·자외선)은 직전 것을 남긴다.
+                    # 예보 값은 비우되, API 신청이 필요 없는 천문·위치·업데이트 시간과 따로 승인된 특보는
+                    # 이번 갱신 값으로 채운다. 다른 API 값(대기질·꽃가루·자외선)은 직전 것을 남긴다.
+                    received = new_data.get("weather") or {}
+                    weather = {"address": received.get("address"), "warning": received.get("warning")}
+                    self._add_update_info(weather, curr_lat, curr_lon, nx, ny, warn_area_code)
                     prev = self._cached_data or {}
-                    empty = {
-                        "weather": {},
+                    stopped = {
+                        "weather": weather,
                         "air": prev.get("air", {}),
                         "pollen": prev.get("pollen"),
                         "uv": prev.get("uv"),
                     }
-                    self._cached_data = empty
+                    self._cached_data = stopped
+                    # 중지 판정(승인 목록에서 빠짐)과 호출 수를 남겨, 재시작 때 중지된 API 가 되살아나지 않게 한다.
+                    await self._save_stores()
                     self.update_failed = False   # 응답은 정상으로 왔다 (중지 상태는 API_중지_감지 속성으로 알린다)
                     self.async_update_listeners()
-                    return empty
+                    return stopped
 
                 # ── 핵심 요청(단기예보) 실패 → 갱신 실패: 직전 값과 업데이트 시각을 그대로 둔다 ──
                 if new_data.get("_short_failed"):
@@ -559,12 +584,6 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     "TMN_today": self._daily_min_temp,
                     "wf_am_today": self._wf_am_today,
                     "wf_pm_today": self._wf_pm_today,
-                    "last_updated": datetime.now(timezone.utc),
-                    "debug_nx": nx,
-                    "debug_ny": ny,
-                    "debug_lat": curr_lat,
-                    "debug_lon": curr_lon,
-                    "debug_warn_area_code": warn_area_code,
                 })
 
                 self._sync_today_forecast(weather)
@@ -580,15 +599,7 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                             if prev_val not in (None, "-", ""):
                                 weather[_key] = prev_val
 
-                sun_times = self._calc_sun_times(curr_lat, curr_lon,
-                                                 datetime.now(self.api.tz))
-                weather.update(sun_times)
-
-                obs_cond, obs_attrs = self._eval_observation(
-                    weather, datetime.now(self.api.tz), curr_lat, curr_lon
-                )
-                weather["observation_condition"] = obs_cond
-                weather["observation_attrs"]     = obs_attrs
+                self._add_update_info(weather, curr_lat, curr_lon, nx, ny, warn_area_code)
 
                 self._cached_data = new_data
                 self._last_update_ok_at = self._now()
