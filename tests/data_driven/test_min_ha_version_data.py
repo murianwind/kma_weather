@@ -113,3 +113,14 @@ def test_broken_hacs_json_stops_without_changes(tmp_path):
 
     assert result.returncode == 1 and "::error::" in result.stdout
     assert path.read_text(encoding="utf-8") == "{broken"
+
+
+def test_pre_release_only_asks_for_a_stable_ha(tmp_path):
+    """시험판 HA 기록만 있으면 다시 실행이 아니라 정식판 HA 로 테스트하라고 안내한다."""
+    write_hacs(tmp_path, "2024.1.0")
+
+    result = run(tmp_path, "test=success:2026.12.0b1")
+
+    assert result.returncode == 1
+    assert "정식판" in result.stdout
+    assert "다시 실행" not in result.stdout

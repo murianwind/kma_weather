@@ -28,6 +28,7 @@ VERSION_COMMIT = "c" * 40
 PREV_TAG = "v2.3.1"
 NO_FILES = "(없음)"
 PREV_MANIFEST = {"domain": "kma_weather", "version": "2.3.1", "requirements": ["aiohttp>=3.9.0"]}
+PREV_HACS = {"name": "KMA Smart Weather", "render_readme": True, "homeassistant": "2026.11.0"}
 INDENTED_MANIFEST = '{{\n  "domain": "kma_weather",\n  "version": "{version}",\n  "requirements": []\n}}\n'
 
 
@@ -91,10 +92,27 @@ def current_manifest(world, comparison):
     else:
         assert comparison == "같음", comparison
     write_manifest(world["dir"], json.dumps(current, indent=2))
+    # 지금 hacs.json 은 기본으로 지난 릴리스와 homeassistant 만 다르다
+    write_hacs(world, {**PREV_HACS, "homeassistant": "2026.12.0"})
     world["gh"] = gh_dispatch([
         (f"/compare/{PREV_TAG}...{RUN_SHA}", respond_json(world["compare"])),
         (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", respond_json(PREV_MANIFEST)),
+        (f"/contents/hacs.json?ref={PREV_TAG}", respond_json(PREV_HACS)),
     ])
+
+
+def write_hacs(world, data):
+    (world["dir"] / "hacs.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+@given(parsers.parse("지금 hacs.json 은 지난 릴리스와 homeassistant 말고 {comparison} 다"))
+def current_hacs(world, comparison):
+    current = {**PREV_HACS, "homeassistant": "2026.12.0"}
+    if comparison == "name 다름":
+        current["name"] = "KMA Weather"
+    else:
+        assert comparison == "같음", comparison
+    write_hacs(world, current)
 
 
 @given(parsers.parse('"{api}" API 가 실패한다'))
@@ -103,9 +121,11 @@ def api_fails(world, api):
     write_manifest(world["dir"], json.dumps({**PREV_MANIFEST, "version": "2.3.2"}))
     compare = "exit 1" if api == "compare" else respond_json(world["compare"])
     contents = "exit 1" if api == "contents" else respond_json(PREV_MANIFEST)
+    write_hacs(world, PREV_HACS)
     world["gh"] = gh_dispatch([
         (f"/compare/{PREV_TAG}...{RUN_SHA}", compare),
         (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", contents),
+        (f"/contents/hacs.json?ref={PREV_TAG}", respond_json(PREV_HACS)),
     ])
 
 
@@ -141,7 +161,7 @@ def run_step(world, name):
 @when(parsers.parse('"{name}" 단계를 실행한다'))
 def run_named_step(world, name):
     if name == "main을 버전 커밋으로 옮기기":
-        world["env"].update({"TARGET": VERSION_COMMIT, "TAG": "v2.3.2"})
+        world["env"].update({"TARGET": VERSION_COMMIT, "TAG": "v2.3.2", "MIN_HA": "2026.12.0"})
         if world["gh"] == "exit 1":  # 실패 조건이 없으면 호출을 기록만 하고 성공한다
             world["gh"] = gh_dispatch([("git/refs/heads/main", "true")])
     run_step(world, name)
@@ -267,6 +287,11 @@ def main_fast_forward(world):
     assert "-X PATCH repos/Murianwind/kma_weather/git/refs/heads/main" in calls
     assert f"sha={VERSION_COMMIT}" in calls
     assert "force=false" in calls
+
+
+@then(parsers.parse('그 PR 에서 hacs.json 의 homeassistant 도 "{version}" 으로 바꾸라는 안내가 남는다'))
+def hacs_in_merge_hint(world, version):
+    assert f"hacs.json 의 homeassistant 도 {version} 으로 바꾸세요" in world["result"].stdout
 
 
 @then(parsers.parse('"{version}" 로 올리는 PR 을 머지하라는 안내가 남는다'))

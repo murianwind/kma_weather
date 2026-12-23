@@ -52,8 +52,18 @@ def tested_versions(annotations: Iterable[dict]) -> list[tuple[int, int, int]]:
     return found
 
 
-def new_min_version(tested: list[tuple[int, int, int]], existing: object) -> str:
-    """시험한 버전 중 가장 낮은 것의 그 달 .0과 기존 값 중 높은 쪽을 돌려줍니다(같으면 기존 값)."""
+def new_min_version(
+    tested: list[tuple[int, int, int]], existing: object, *, skipped: bool = False
+) -> str:
+    """시험한 버전 중 가장 낮은 것의 그 달 .0과 기존 값 중 높은 쪽을 돌려줍니다(같으면 기존 값).
+
+    skipped: 기록은 있었지만 정식판 버전 형식이 아니라 모두 건너뛰었는지(예: 시험판 2026.12.0b1).
+    """
+    if not tested and skipped:
+        raise MinVersionError(
+            "테스트 검사의 HA 버전 기록이 정식판이 아닙니다(시험판 등). "
+            "정식판 Home Assistant로 테스트한 커밋에서 릴리스하세요."
+        )
     if not tested:
         raise MinVersionError(
             "이 커밋의 테스트 검사에 시험한 HA 버전 기록(ha-tested-version)이 없습니다. "
@@ -107,9 +117,10 @@ def main() -> int:
             raise MinVersionError("GITHUB_OUTPUT이 없습니다. GitHub Actions에서 실행하세요.")
         annotations = read_annotations(Path(os.environ.get("ANNOTATIONS_FILE", "")))
         tested = tested_versions(annotations)
+        recorded = any(isinstance(a, dict) and a.get("title") == ANNOTATION_TITLE for a in annotations)
         data = read_hacs(hacs_path)
         existing = data.get("homeassistant")
-        value = new_min_version(tested, existing)
+        value = new_min_version(tested, existing, skipped=recorded and not tested)
     except MinVersionError as err:
         print(f"::error::{err}")
         return 1

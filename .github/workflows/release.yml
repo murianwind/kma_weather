@@ -134,20 +134,23 @@ jobs:
           if [ -z "$PREV_TAG" ]; then
             exit 0
           fi
-          # 지난 릴리스 태그 이후 실행한 커밋(SHA)까지 바뀐 파일 중 manifest.json 이 아닌 것의 수.
+          # 지난 릴리스 태그 이후 실행한 커밋(SHA)까지 바뀐 파일 중 manifest.json·hacs.json 이 아닌 것의 수.
           changed="$(gh api "repos/$GITHUB_REPOSITORY/compare/$PREV_TAG...$SHA" \
-            --jq '[.files[].filename | select(. != env.MANIFEST)] | length')"
+            --jq '[.files[].filename | select(. != env.MANIFEST and . != env.HACS_JSON)] | length')"
           if [ "$changed" != "0" ]; then
             exit 0
           fi
-          # 다른 파일이 그대로면 manifest.json 을 version 말고 비교한다.
+          # 다른 파일이 그대로면 manifest.json 은 version 말고, hacs.json 은 homeassistant 말고 비교한다(둘 다 릴리스가 고치는 값).
           # SHA 가 태그 커밋의 조상이거나(릴리스 뒤 main 옮기기만 실패한 경우) 그 뒤 버전 PR 만 머지했으면 같아서,
           # 같은 내용으로 다음 버전을 또 내지 않는다. requirements 같은 값을 고쳤으면 다르므로 릴리스한다.
           previous="$(gh api -H "Accept: application/vnd.github.raw" \
             "repos/$GITHUB_REPOSITORY/contents/$MANIFEST?ref=$PREV_TAG" | jq -S 'del(.version)')"
           current="$(jq -S 'del(.version)' "$MANIFEST")"
-          if [ "$previous" = "$current" ]; then
-            echo "::error::지난 릴리스($PREV_TAG) 이후 main 에 바뀐 내용이 없습니다(manifest.json 의 version 말고). 변경을 머지한 뒤 실행하세요."
+          previous_hacs="$(gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/$HACS_JSON?ref=$PREV_TAG" | jq -S 'del(.homeassistant)')"
+          current_hacs="$(jq -S 'del(.homeassistant)' "$HACS_JSON")"
+          if [ "$previous" = "$current" ] && [ "$previous_hacs" = "$current_hacs" ]; then
+            echo "::error::지난 릴리스($PREV_TAG) 이후 main 에 바뀐 내용이 없습니다(manifest.json 의 version, hacs.json 의 homeassistant 말고). 변경을 머지한 뒤 실행하세요."
             exit 1
           fi
 
@@ -207,6 +210,7 @@ jobs:
           fi
 
       - name: 시험한 HA 버전을 hacs.json에 기록
+        id: min_ha
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
@@ -290,10 +294,11 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}   # 보호 규칙을 우회할 수 있는 관리자의 토큰
           TARGET: ${{ steps.commit.outputs.sha }}
           TAG: ${{ steps.version.outputs.tag }}
+          MIN_HA: ${{ steps.min_ha.outputs.min_ha_version }}
         run: |
           # force=false: 그 사이 main 이 바뀌었으면 빨리 감기가 안 되어 실패하고, 덮어쓰지 않는다.
           if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$TARGET" -F force=false > /dev/null; then
-            echo "릴리스 $TAG 는 만들어졌지만 manifest.json 버전 커밋을 main 에 올리지 못했습니다(main 변경, RELEASE_TOKEN 권한 부족·만료, API 오류 등). 위 로그를 확인하세요."
-            echo "::error::manifest.json 버전을 ${TAG#v} 로 올리는 PR 을 머지하세요."
+            echo "릴리스 $TAG 는 만들어졌지만 버전 커밋(manifest.json, hacs.json)을 main 에 올리지 못했습니다(main 변경, RELEASE_TOKEN 권한 부족·만료, API 오류 등). 위 로그를 확인하세요."
+            echo "::error::manifest.json 버전을 ${TAG#v} 로 올리는 PR 을 머지하세요. 그 PR 에서 hacs.json 의 homeassistant 도 $MIN_HA 으로 바꾸세요."
             exit 1
           fi

@@ -66,6 +66,19 @@
       | manifest.json README.md                  | 같음          | 계속한다 |
       | custom_components/kma_weather/sensor.py  | 같음          | 계속한다 |
 
+  시나리오 개요: hacs.json 은 homeassistant 값 말고 비교한다
+    main 옮기기에 실패해 manifest.json 버전과 hacs.json 최소 HA 를 올리는 복구 PR 만 머지했으면 바뀐 내용이 없는 것이다.
+    조건 지난 릴리스 이후 바뀐 파일이 "manifest.json hacs.json" 이다
+    그리고 지금 manifest.json 은 지난 릴리스와 version 말고 같음 다
+    그리고 지금 hacs.json 은 지난 릴리스와 homeassistant 말고 <비교> 다
+    만일 "지난 릴리스 이후 바뀐 내용이 있는지 확인" 단계를 실행한다
+    그러면 단계는 <결과>
+
+    예:
+      | 비교      | 결과     |
+      | 같음      | 멈춘다   |
+      | name 다름 | 계속한다 |
+
   시나리오 개요: 바뀐 내용을 확인하는 API 가 실패하면 릴리스로 넘어가지 않는다
     조건 지난 릴리스 이후 바뀐 파일이 "manifest.json" 이다
     그리고 "<API>" API 가 실패한다
@@ -112,6 +125,7 @@
     만일 "main을 버전 커밋으로 옮기기" 단계를 실행한다
     그러면 단계는 멈춘다
     그리고 "2.3.2" 로 올리는 PR 을 머지하라는 안내가 남는다
+    그리고 그 PR 에서 hacs.json 의 homeassistant 도 "2026.12.0" 으로 바꾸라는 안내가 남는다
 
   시나리오: 테스트 워크플로는 설치된 HA 버전을 남긴다
     릴리스가 hacs.json 최소 HA 버전에 적을 값이다. (적는 규칙은 데이터 드리븐 표 min_ha_version.csv 에서 확인합니다)
