@@ -3,6 +3,7 @@
 .github/workflows/release.yml이 실행합니다. 입력은 환경 변수로 받습니다.
 - ANNOTATIONS_FILE: 이 커밋에서 통과한 테스트 검사의 annotation들(JSON 한 줄에 하나)
 - HACS_JSON: hacs.json 경로 (없으면 저장소 루트의 hacs.json)
+- TEST_RUNS_PASSED: 성공한 테스트 검사 수 (0이면 테스트가 진행 중이거나 실패했다고 안내한다)
 
 테스트 워크플로가 남긴 "ha-tested-version" annotation에서 시험한 HA 버전을 모아 가장 낮은 것을
 고르고, 그 달의 .0으로 내립니다(2026.12.3 → 2026.12.0). hacs.json에 더 높은 값이 이미 있으면 그대로 둡니다.
@@ -53,12 +54,18 @@ def tested_versions(annotations: Iterable[dict]) -> list[tuple[int, int, int]]:
 
 
 def new_min_version(
-    tested: list[tuple[int, int, int]], existing: object, *, skipped: bool = False
+    tested: list[tuple[int, int, int]], existing: object, *, skipped: bool = False, passed: int | None = None
 ) -> str:
     """시험한 버전 중 가장 낮은 것의 그 달 .0과 기존 값 중 높은 쪽을 돌려줍니다(같으면 기존 값).
 
     skipped: 기록은 있었지만 정식판 버전 형식이 아니라 모두 건너뛰었는지(예: 시험판 2026.12.0b1).
+    passed: 성공한 테스트 검사 수. 0이면 기록이 없는 이유가 테스트가 끝나지 않았거나 실패한 것이다.
     """
+    if not tested and passed == 0:
+        raise MinVersionError(
+            "이 커밋의 테스트 검사가 아직 끝나지 않았거나 통과하지 못했습니다. "
+            "테스트가 끝나기를 기다리거나 실패 원인을 고친 뒤 릴리스하세요."
+        )
     if not tested and skipped:
         raise MinVersionError(
             "테스트 검사의 HA 버전 기록이 정식판이 아닙니다(시험판 등). "
@@ -109,6 +116,12 @@ def read_annotations(path: Path) -> list[dict]:
         raise MinVersionError(f"검사 기록 파일 형식이 올바르지 않습니다: {err}") from err
 
 
+def passed_runs() -> int | None:
+    """TEST_RUNS_PASSED(성공한 테스트 검사 수). 없거나 숫자가 아니면 None."""
+    raw = os.environ.get("TEST_RUNS_PASSED", "")
+    return int(raw) if raw.isdigit() else None
+
+
 def main() -> int:
     output_path = os.environ.get("GITHUB_OUTPUT")
     hacs_path = Path(os.environ.get("HACS_JSON") or HACS_JSON)
@@ -120,7 +133,7 @@ def main() -> int:
         recorded = any(isinstance(a, dict) and a.get("title") == ANNOTATION_TITLE for a in annotations)
         data = read_hacs(hacs_path)
         existing = data.get("homeassistant")
-        value = new_min_version(tested, existing, skipped=recorded and not tested)
+        value = new_min_version(tested, existing, skipped=recorded and not tested, passed=passed_runs())
     except MinVersionError as err:
         print(f"::error::{err}")
         return 1

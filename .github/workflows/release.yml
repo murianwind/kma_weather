@@ -226,21 +226,26 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           # 테스트 워크플로는 설치된 HA 버전을 ::notice title=ha-tested-version::<버전> 으로 남긴다.
-          # 이 커밋에서 성공한 테스트 검사(TEST_CHECKS, 매트릭스면 "이름 (값)")의 annotation만 모아 스크립트에 넘긴다.
+          # 이 커밋의 테스트 검사(TEST_CHECKS, 매트릭스면 "이름 (값)") 중 성공한 것의 annotation만 모아 스크립트에 넘긴다.
           # 시험한 버전 중 가장 낮은 것의 그 달 .0을 hacs.json homeassistant에 적고, 더 높은 기존 값은 그대로 둔다.
-          # 기록이 없으면 아무것도 바꾸지 않고 멈춘다(tests 가 규칙을 확인한다).
+          # 기록이 없으면(테스트가 진행 중·실패면 그 이유로) 아무것도 바꾸지 않고 멈춘다(tests 가 규칙을 확인한다).
           gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100&filter=latest" \
-              --jq '.check_runs[] | select(.conclusion == "success") | "\(.id)\t\(.name)"' > "$RUNNER_TEMP/test-runs.tsv"
+              --jq '.check_runs[] | "\(.id)\t\(.name)\t\(.conclusion // "pending")"' > "$RUNNER_TEMP/test-runs.tsv"
           : > "$RUNNER_TEMP/annotations.jsonl"
-          while IFS=$'\t' read -r id name; do
+          passed=0
+          while IFS=$'\t' read -r id name conclusion; do
             for check in $TEST_CHECKS; do
               if [ "$name" = "$check" ] || [[ "$name" == "$check ("* ]]; then
-                gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" \
-                  --jq '.[] | tojson' < /dev/null >> "$RUNNER_TEMP/annotations.jsonl"
+                if [ "$conclusion" = "success" ]; then
+                  passed=$((passed + 1))
+                  gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" \
+                    --jq '.[] | tojson' < /dev/null >> "$RUNNER_TEMP/annotations.jsonl"
+                fi
               fi
             done
           done < "$RUNNER_TEMP/test-runs.tsv"
-          ANNOTATIONS_FILE="$RUNNER_TEMP/annotations.jsonl" python3 "$GITHUB_WORKSPACE/.github/scripts/min_ha_version.py"
+          TEST_RUNS_PASSED="$passed" ANNOTATIONS_FILE="$RUNNER_TEMP/annotations.jsonl" \
+            python3 "$GITHUB_WORKSPACE/.github/scripts/min_ha_version.py"
 
       - name: 버전 커밋 만들기
         id: commit

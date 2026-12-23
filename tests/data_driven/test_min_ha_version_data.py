@@ -23,7 +23,8 @@ def parse_checks(text):
     for number, item in enumerate(text.split(";"), start=1):
         name, rest = item.split("=", 1)
         conclusion, version = rest.split(":", 1)
-        runs.append({"id": number, "name": name, "conclusion": conclusion})
+        # "pending" 은 아직 끝나지 않은 검사(GitHub 는 결론을 null 로 준다)
+        runs.append({"id": number, "name": name, "conclusion": None if conclusion == "pending" else conclusion})
         # 다른 제목의 annotation(예: 커버리지 경고)은 늘 함께 있다 — 무시해야 한다
         notes = [{"title": "Coverage", "message": "2020.1.0", "annotation_level": "warning"}]
         if version:
@@ -124,3 +125,23 @@ def test_pre_release_only_asks_for_a_stable_ha(tmp_path):
     assert result.returncode == 1
     assert "정식판" in result.stdout
     assert "다시 실행" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "checks, hint",
+    [
+        ("test=failure:2026.12.3", "통과하지 못했습니다"),
+        ("test=pending:", "아직 끝나지 않았거나"),      # 머지 직후: 테스트 진행 중(결론 없음)
+        ("validate=success:2026.12.3", "통과하지 못했습니다"),
+        ("test=success:", "다시 실행"),                  # 통과했지만 기록이 없다
+    ],
+    ids=["실패", "진행-중", "다른-검사만", "기록-없음"],
+)
+def test_stop_message_tells_why(tmp_path, checks, hint):
+    """기록이 없을 때 안내는 이유에 맞다: 테스트가 진행 중·실패면 기다리거나 고치기, 기록만 없으면 다시 실행."""
+    write_hacs(tmp_path, "2024.1.0")
+
+    result = run(tmp_path, checks)
+
+    assert result.returncode == 1
+    assert hint in result.stdout, result.stdout
