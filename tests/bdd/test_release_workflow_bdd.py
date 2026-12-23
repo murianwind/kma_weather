@@ -92,12 +92,17 @@ def current_manifest(world, comparison):
     else:
         assert comparison == "같음", comparison
     write_manifest(world["dir"], json.dumps(current, indent=2))
-    # 지금 hacs.json 은 기본으로 지난 릴리스와 homeassistant 만 다르다
-    write_hacs(world, {**PREV_HACS, "homeassistant": "2026.12.0"})
+    # 지금 hacs.json 은 기본으로 지난 릴리스와 같다
+    world["hacs_at_tag"] = dict(PREV_HACS)
+    write_hacs(world, dict(PREV_HACS))
+    set_change_routes(world)
+
+
+def set_change_routes(world):
     world["gh"] = gh_dispatch([
         (f"/compare/{PREV_TAG}...{RUN_SHA}", respond_json(world["compare"])),
         (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", respond_json(PREV_MANIFEST)),
-        (f"/contents/hacs.json?ref={PREV_TAG}", respond_json(PREV_HACS)),
+        (f"/contents/hacs.json?ref={PREV_TAG}", respond_json(world["hacs_at_tag"])),
     ])
 
 
@@ -105,14 +110,20 @@ def write_hacs(world, data):
     (world["dir"] / "hacs.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-@given(parsers.parse("지금 hacs.json 은 지난 릴리스와 homeassistant 말고 {comparison} 다"))
-def current_hacs(world, comparison):
-    current = {**PREV_HACS, "homeassistant": "2026.12.0"}
-    if comparison == "name 다름":
+@given(parsers.parse('hacs.json 의 homeassistant 는 지난 릴리스에 "{at_tag}" 이고 지금 "{now}" 이며 다른 값은 {others} 다'))
+def hacs_min_at_tag_and_now(world, at_tag, now, others):
+    def with_min(base, value):
+        data = {k: v for k, v in base.items() if k != "homeassistant"}
+        return data if value == NO_FILES else {**data, "homeassistant": value}
+
+    world["hacs_at_tag"] = with_min(PREV_HACS, at_tag)
+    current = with_min(PREV_HACS, now)
+    if others == "name 다름":
         current["name"] = "KMA Weather"
     else:
-        assert comparison == "같음", comparison
+        assert others == "같음", others
     write_hacs(world, current)
+    set_change_routes(world)
 
 
 @given(parsers.parse('"{api}" API 가 실패한다'))

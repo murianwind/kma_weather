@@ -146,10 +146,20 @@ jobs:
           previous="$(gh api -H "Accept: application/vnd.github.raw" \
             "repos/$GITHUB_REPOSITORY/contents/$MANIFEST?ref=$PREV_TAG" | jq -S 'del(.version)')"
           current="$(jq -S 'del(.version)' "$MANIFEST")"
-          previous_hacs="$(gh api -H "Accept: application/vnd.github.raw" \
-            "repos/$GITHUB_REPOSITORY/contents/$HACS_JSON?ref=$PREV_TAG" | jq -S 'del(.homeassistant)')"
+          hacs_at_tag="$(gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/$HACS_JSON?ref=$PREV_TAG")"
+          previous_hacs="$(jq -S 'del(.homeassistant)' <<< "$hacs_at_tag")"
           current_hacs="$(jq -S 'del(.homeassistant)' "$HACS_JSON")"
-          if [ "$previous" = "$current" ] && [ "$previous_hacs" = "$current_hacs" ]; then
+          # 최소 HA 를 지난 릴리스보다 높였으면(손으로 올림) 변경으로 본다. 복구 PR 은 태그와 같은 값이고,
+          # main 옮기기만 실패했으면 main 의 값이 없거나 더 낮으므로 변경이 아니다.
+          previous_min="$(jq -r '.homeassistant // empty' <<< "$hacs_at_tag")"
+          current_min="$(jq -r '.homeassistant // empty' "$HACS_JSON")"
+          raised=false
+          if [ -n "$current_min" ] && [ "$current_min" != "$previous_min" ] \
+            && [ "$(printf '%s\n%s\n' "$previous_min" "$current_min" | sort -V | tail -n 1)" = "$current_min" ]; then
+            raised=true
+          fi
+          if [ "$previous" = "$current" ] && [ "$previous_hacs" = "$current_hacs" ] && [ "$raised" = false ]; then
             echo "::error::지난 릴리스($PREV_TAG) 이후 main 에 바뀐 내용이 없습니다(manifest.json 의 version, hacs.json 의 homeassistant 말고). 변경을 머지한 뒤 실행하세요."
             exit 1
           fi
