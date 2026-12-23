@@ -21,6 +21,7 @@
       | 같은 태그가 없는지 확인              |
       | 이 커밋의 검사가 모두 통과했는지 확인 |
       | manifest.json 버전 수정              |
+      | 시험한 HA 버전을 hacs.json에 기록    |
       | 버전 커밋 만들기                     |
       | main이 실행한 커밋 그대로인지 확인   |
       | 릴리스 만들기                        |
@@ -85,10 +86,11 @@
     만일 "manifest.json 버전 수정" 단계를 새 버전 "2.3.2" 로 실행한다
     그러면 manifest.json 은 version 값만 "2.3.2" 로 바뀐다
 
-  시나리오: 버전 커밋은 실행한 커밋 위에 manifest.json 만 바꿔 만든다
+  시나리오: 버전 커밋은 실행한 커밋 위에 manifest.json 과 hacs.json 만 바꿔 만든다
     조건 들여쓰기가 있는 manifest.json 의 version 이 "2.3.2" 이다
+    그리고 hacs.json 의 homeassistant 가 "2026.12.0" 이다
     만일 "버전 커밋 만들기" 단계를 새 버전 "2.3.2" 로 실행한다
-    그러면 실행한 커밋의 트리 위에 manifest.json 만 바꾼 트리를 보낸다
+    그러면 실행한 커밋의 트리 위에 manifest.json 과 hacs.json 만 바꾼 트리를 보낸다
     그리고 실행한 커밋을 부모로 한 "chore: 버전 2.3.2" 커밋을 보내고 그 SHA 를 출력한다
 
   시나리오 개요: 실행 중 main 이 바뀌면 릴리스 전에 멈춘다
@@ -110,3 +112,8 @@
     만일 "main을 버전 커밋으로 옮기기" 단계를 실행한다
     그러면 단계는 멈춘다
     그리고 "2.3.2" 로 올리는 PR 을 머지하라는 안내가 남는다
+
+  시나리오: 테스트 워크플로는 설치된 HA 버전을 남긴다
+    릴리스가 hacs.json 최소 HA 버전에 적을 값이다. (적는 규칙은 데이터 드리븐 표 min_ha_version.csv 에서 확인합니다)
+    그러면 Pytest 의 test 작업은 의존성을 설치한 뒤 "시험한 HA 버전 기록" 단계를 실행한다
+    그리고 "시험한 HA 버전 기록" 단계는 설치된 homeassistant 버전을 ha-tested-version 제목의 notice 로 남긴다

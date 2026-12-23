@@ -11,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+PYTEST_WORKFLOW = ROOT / ".github" / "workflows" / "pytest.yml"
 MANIFEST_PATH = "custom_components/kma_weather/manifest.json"
 
 
@@ -37,7 +38,11 @@ def run_release_step(work_dir, name, gh_body, env):
     stub.write_text(f"#!/usr/bin/env bash\n{gh_body}\n", encoding="utf-8")
     stub.chmod(0o755)
     full_env = {
+        # 워크플로 맨 위 env(REQUIRED_CHECKS, TEST_CHECKS, HACS_JSON 등)를 Actions 처럼 먼저 넣는다
+        **{key: str(value) for key, value in release_workflow().get("env", {}).items()},
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        # 단계가 저장소 안의 스크립트를 부를 때 쓰는 경로(Actions 의 checkout 위치)
+        "GITHUB_WORKSPACE": str(ROOT),
         "GITHUB_REPOSITORY": "Murianwind/kma_weather",
         "RUNNER_TEMP": str(work_dir),
         "GITHUB_OUTPUT": str(Path(work_dir) / "github_output"),

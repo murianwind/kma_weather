@@ -10,6 +10,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from testkit.workflow_steps import (
     MANIFEST_PATH,
+    PYTEST_WORKFLOW,
     RELEASE_WORKFLOW,
     read_outputs,
     release_step,
@@ -113,6 +114,12 @@ def indented_manifest(world, version):
     world["manifest_text"] = INDENTED_MANIFEST.format(version=version)
     world["manifest"] = write_manifest(world["dir"], world["manifest_text"])
     world["env"]["OLD_VERSION"] = version
+
+
+@given(parsers.parse('hacs.json 의 homeassistant 가 "{version}" 이다'))
+def hacs_json_min_version(world, version):
+    world["hacs_text"] = json.dumps({"name": "KMA Smart Weather", "homeassistant": version}, indent=2) + "\n"
+    (world["dir"] / "hacs.json").write_text(world["hacs_text"], encoding="utf-8")
 
 
 @given(parsers.parse("지금 main 이 {which} 커밋을 가리킨다"))
@@ -233,13 +240,16 @@ def only_version_changed(world, version):
     assert world["manifest"].read_text(encoding="utf-8") == expected
 
 
-@then("실행한 커밋의 트리 위에 manifest.json 만 바꾼 트리를 보낸다")
+@then("실행한 커밋의 트리 위에 manifest.json 과 hacs.json 만 바꾼 트리를 보낸다")
 def sent_tree(world):
     assert world["result"].returncode == 0, world["result"].stderr
     tree = json.loads((world["dir"] / "sent-tree.json").read_text(encoding="utf-8"))
     assert tree == {
         "base_tree": "base-tree",
-        "tree": [{"path": MANIFEST_PATH, "mode": "100644", "type": "blob", "content": world["manifest_text"]}],
+        "tree": [
+            {"path": MANIFEST_PATH, "mode": "100644", "type": "blob", "content": world["manifest_text"]},
+            {"path": "hacs.json", "mode": "100644", "type": "blob", "content": world["hacs_text"]},
+        ],
     }
 
 
@@ -262,3 +272,28 @@ def main_fast_forward(world):
 @then(parsers.parse('"{version}" 로 올리는 PR 을 머지하라는 안내가 남는다'))
 def merge_pr_hint(world, version):
     assert f"manifest.json 버전을 {version} 로 올리는 PR 을 머지하세요" in world["result"].stdout
+
+
+def pytest_test_steps():
+    workflow = yaml.safe_load(PYTEST_WORKFLOW.read_text(encoding="utf-8"))
+    return [step.get("name") or step.get("uses") for step in workflow["jobs"]["test"]["steps"]], workflow
+
+
+@then(parsers.parse('Pytest 의 test 작업은 의존성을 설치한 뒤 "{name}" 단계를 실행한다'))
+def notice_step_after_install(name):
+    names, _ = pytest_test_steps()
+    assert name in names, names
+    assert names.index(name) > names.index("Install Python dependencies"), names
+
+
+@then(parsers.parse('"{name}" 단계는 설치된 homeassistant 버전을 ha-tested-version 제목의 notice 로 남긴다'))
+def notice_step_prints_version(name):
+    import importlib.metadata
+    import subprocess
+
+    _, workflow = pytest_test_steps()
+    step = next(s for s in workflow["jobs"]["test"]["steps"] if s.get("name") == name)
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    installed = importlib.metadata.version("homeassistant")
+    assert result.stdout.strip() == f"::notice title=ha-tested-version::{installed}"
