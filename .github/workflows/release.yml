@@ -13,6 +13,9 @@ name: Release
 #   RELEASE_TOKEN 으로 받아 쓴다. 나머지 단계는 워크플로 기본 토큰을 쓴다.
 #   시크릿이 없거나 토큰을 쓸 수 없으면(만료 등) 아무것도 바꾸기 전에 첫 단계에서 멈춘다.
 # - 릴리스 노트를 비우면 지난 릴리스 이후 머지된 PR 목록으로 자동 작성한다.
+# - 버전 커밋에는 hacs.json 의 최소 HA 버전(homeassistant)도 함께 넣는다. 값은 이 커밋의 테스트 검사(Pytest 의 test)가
+#   시험한 HA 버전의 그 달 .0이다(2026.12.3 → 2026.12.0). 이미 더 높은 값이 있으면 그대로 둔다.
+#   테스트 검사에 시험한 버전 기록이 없으면 아무것도 바꾸지 않고 멈춘다(테스트를 다시 실행하면 기록이 생긴다).
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +47,9 @@ env:
   MANIFEST: custom_components/kma_weather/manifest.json
   # 꼭 통과해야 하는 검사(check run) 이름: Pytest 워크플로의 test, HACS Validate 워크플로의 validate 작업
   REQUIRED_CHECKS: "test validate"
+  # 시험한 HA 버전을 남기는 테스트 검사 이름(Pytest 의 test). 매트릭스로 바꾸면 "test (값)" 도 함께 읽는다.
+  TEST_CHECKS: "test"
+  HACS_JSON: hacs.json
 
 defaults:
   run:
@@ -128,20 +134,33 @@ jobs:
           if [ -z "$PREV_TAG" ]; then
             exit 0
           fi
-          # 지난 릴리스 태그 이후 실행한 커밋(SHA)까지 바뀐 파일 중 manifest.json 이 아닌 것의 수.
+          # 지난 릴리스 태그 이후 실행한 커밋(SHA)까지 바뀐 파일 중 manifest.json·hacs.json 이 아닌 것의 수.
           changed="$(gh api "repos/$GITHUB_REPOSITORY/compare/$PREV_TAG...$SHA" \
-            --jq '[.files[].filename | select(. != env.MANIFEST)] | length')"
+            --jq '[.files[].filename | select(. != env.MANIFEST and . != env.HACS_JSON)] | length')"
           if [ "$changed" != "0" ]; then
             exit 0
           fi
-          # 다른 파일이 그대로면 manifest.json 을 version 말고 비교한다.
+          # 다른 파일이 그대로면 manifest.json 은 version 말고, hacs.json 은 homeassistant 말고 비교한다(둘 다 릴리스가 고치는 값).
           # SHA 가 태그 커밋의 조상이거나(릴리스 뒤 main 옮기기만 실패한 경우) 그 뒤 버전 PR 만 머지했으면 같아서,
           # 같은 내용으로 다음 버전을 또 내지 않는다. requirements 같은 값을 고쳤으면 다르므로 릴리스한다.
           previous="$(gh api -H "Accept: application/vnd.github.raw" \
             "repos/$GITHUB_REPOSITORY/contents/$MANIFEST?ref=$PREV_TAG" | jq -S 'del(.version)')"
           current="$(jq -S 'del(.version)' "$MANIFEST")"
-          if [ "$previous" = "$current" ]; then
-            echo "::error::지난 릴리스($PREV_TAG) 이후 main 에 바뀐 내용이 없습니다(manifest.json 의 version 말고). 변경을 머지한 뒤 실행하세요."
+          hacs_at_tag="$(gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/$HACS_JSON?ref=$PREV_TAG")"
+          previous_hacs="$(jq -S 'del(.homeassistant)' <<< "$hacs_at_tag")"
+          current_hacs="$(jq -S 'del(.homeassistant)' "$HACS_JSON")"
+          # 최소 HA 를 지난 릴리스보다 높였으면(손으로 올림) 변경으로 본다. 복구 PR 은 태그와 같은 값이고,
+          # main 옮기기만 실패했으면 main 의 값이 없거나 더 낮으므로 변경이 아니다.
+          previous_min="$(jq -r '.homeassistant // empty' <<< "$hacs_at_tag")"
+          current_min="$(jq -r '.homeassistant // empty' "$HACS_JSON")"
+          raised=false
+          if [ -n "$current_min" ] && [ "$current_min" != "$previous_min" ] \
+            && [ "$(printf '%s\n%s\n' "$previous_min" "$current_min" | sort -V | tail -n 1)" = "$current_min" ]; then
+            raised=true
+          fi
+          if [ "$previous" = "$current" ] && [ "$previous_hacs" = "$current_hacs" ] && [ "$raised" = false ]; then
+            echo "::error::지난 릴리스($PREV_TAG) 이후 main 에 바뀐 내용이 없습니다(manifest.json 의 version, hacs.json 의 homeassistant 말고). 변경을 머지한 뒤 실행하세요."
             exit 1
           fi
 
@@ -200,6 +219,34 @@ jobs:
             exit 1
           fi
 
+      - name: 시험한 HA 버전을 hacs.json에 기록
+        id: min_ha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          # 테스트 워크플로는 설치된 HA 버전을 ::notice title=ha-tested-version::<버전> 으로 남긴다.
+          # 이 커밋의 테스트 검사(TEST_CHECKS, 매트릭스면 "이름 (값)") 중 성공한 것의 annotation만 모아 스크립트에 넘긴다.
+          # 시험한 버전 중 가장 낮은 것의 그 달 .0을 hacs.json homeassistant에 적고, 더 높은 기존 값은 그대로 둔다.
+          # 기록이 없으면(테스트가 진행 중·실패면 그 이유로) 아무것도 바꾸지 않고 멈춘다(tests 가 규칙을 확인한다).
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100&filter=latest" \
+              --jq '.check_runs[] | "\(.id)\t\(.name)\t\(.conclusion // "pending")"' > "$RUNNER_TEMP/test-runs.tsv"
+          : > "$RUNNER_TEMP/annotations.jsonl"
+          passed=0
+          while IFS=$'\t' read -r id name conclusion; do
+            for check in $TEST_CHECKS; do
+              if [ "$name" = "$check" ] || [[ "$name" == "$check ("* ]]; then
+                if [ "$conclusion" = "success" ]; then
+                  passed=$((passed + 1))
+                  gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" \
+                    --jq '.[] | tojson' < /dev/null >> "$RUNNER_TEMP/annotations.jsonl"
+                fi
+              fi
+            done
+          done < "$RUNNER_TEMP/test-runs.tsv"
+          TEST_RUNS_PASSED="$passed" ANNOTATIONS_FILE="$RUNNER_TEMP/annotations.jsonl" \
+            python3 "$GITHUB_WORKSPACE/.github/scripts/min_ha_version.py"
+
       - name: 버전 커밋 만들기
         id: commit
         env:
@@ -207,11 +254,15 @@ jobs:
           SHA: ${{ github.sha }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # 실행한 커밋(SHA)의 트리에서 manifest.json 만 바꾼 커밋을 API 로 만든다(checkout 에 자격 증명을 남기지 않기 위해).
+          # 실행한 커밋(SHA)의 트리에서 manifest.json 과 hacs.json 만 바꾼 커밋을 API 로 만든다(checkout 에 자격 증명을 남기지 않기 위해).
           # 아직 어느 브랜치에도 올리지 않는다. main 은 릴리스를 만든 뒤 마지막 단계에서 옮긴다.
           base_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$SHA" --jq '.tree.sha')"
-          jq -n --arg base "$base_tree" --arg path "$MANIFEST" --rawfile content "$MANIFEST" \
-            '{base_tree: $base, tree: [{path: $path, mode: "100644", type: "blob", content: $content}]}' > "$RUNNER_TEMP/tree.json"
+          jq -n --arg base "$base_tree" \
+              --arg manifest "$MANIFEST" --rawfile manifest_content "$MANIFEST" \
+              --arg hacs "$HACS_JSON" --rawfile hacs_content "$HACS_JSON" \
+            '{base_tree: $base, tree: [
+                {path: $manifest, mode: "100644", type: "blob", content: $manifest_content},
+                {path: $hacs, mode: "100644", type: "blob", content: $hacs_content}]}' > "$RUNNER_TEMP/tree.json"
           tree="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/trees" --input "$RUNNER_TEMP/tree.json" --jq '.sha')"
           jq -n --arg tree "$tree" --arg parent "$SHA" --arg message "chore: 버전 $VERSION" \
             '{message: $message, tree: $tree, parents: [$parent]}' > "$RUNNER_TEMP/commit.json"
@@ -258,10 +309,11 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}   # 보호 규칙을 우회할 수 있는 관리자의 토큰
           TARGET: ${{ steps.commit.outputs.sha }}
           TAG: ${{ steps.version.outputs.tag }}
+          MIN_HA: ${{ steps.min_ha.outputs.min_ha_version }}
         run: |
           # force=false: 그 사이 main 이 바뀌었으면 빨리 감기가 안 되어 실패하고, 덮어쓰지 않는다.
           if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$TARGET" -F force=false > /dev/null; then
-            echo "릴리스 $TAG 는 만들어졌지만 manifest.json 버전 커밋을 main 에 올리지 못했습니다(main 변경, RELEASE_TOKEN 권한 부족·만료, API 오류 등). 위 로그를 확인하세요."
-            echo "::error::manifest.json 버전을 ${TAG#v} 로 올리는 PR 을 머지하세요."
+            echo "릴리스 $TAG 는 만들어졌지만 버전 커밋(manifest.json, hacs.json)을 main 에 올리지 못했습니다(main 변경, RELEASE_TOKEN 권한 부족·만료, API 오류 등). 위 로그를 확인하세요."
+            echo "::error::manifest.json 버전을 ${TAG#v} 로 올리는 PR 을 머지하세요. 그 PR 에서 hacs.json 의 homeassistant 도 $MIN_HA 으로 바꾸세요."
             exit 1
           fi

@@ -47,6 +47,12 @@ jobs:
           fi
           pip install -r requirements.txt $REQ_LIST
 
+      - name: 시험한 HA 버전 기록
+        # 릴리스(release.yml)가 이 값을 읽어 hacs.json 의 최소 HA 버전(homeassistant)에 적는다. 제목(ha-tested-version)을 바꾸지 말 것.
+        run: |
+          version="$(python -c 'import importlib.metadata as m; print(m.version("homeassistant"))')"
+          echo "::notice title=ha-tested-version::${version}"
+
       - name: Download skyfield ephemeris (de440s.bsp)
         run: |
           python -c "

@@ -10,6 +10,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from testkit.workflow_steps import (
     MANIFEST_PATH,
+    PYTEST_WORKFLOW,
     RELEASE_WORKFLOW,
     read_outputs,
     release_step,
@@ -27,6 +28,7 @@ VERSION_COMMIT = "c" * 40
 PREV_TAG = "v2.3.1"
 NO_FILES = "(없음)"
 PREV_MANIFEST = {"domain": "kma_weather", "version": "2.3.1", "requirements": ["aiohttp>=3.9.0"]}
+PREV_HACS = {"name": "KMA Smart Weather", "render_readme": True, "homeassistant": "2026.11.0"}
 INDENTED_MANIFEST = '{{\n  "domain": "kma_weather",\n  "version": "{version}",\n  "requirements": []\n}}\n'
 
 
@@ -90,10 +92,38 @@ def current_manifest(world, comparison):
     else:
         assert comparison == "같음", comparison
     write_manifest(world["dir"], json.dumps(current, indent=2))
+    # 지금 hacs.json 은 기본으로 지난 릴리스와 같다
+    world["hacs_at_tag"] = dict(PREV_HACS)
+    write_hacs(world, dict(PREV_HACS))
+    set_change_routes(world)
+
+
+def set_change_routes(world):
     world["gh"] = gh_dispatch([
         (f"/compare/{PREV_TAG}...{RUN_SHA}", respond_json(world["compare"])),
         (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", respond_json(PREV_MANIFEST)),
+        (f"/contents/hacs.json?ref={PREV_TAG}", respond_json(world["hacs_at_tag"])),
     ])
+
+
+def write_hacs(world, data):
+    (world["dir"] / "hacs.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+@given(parsers.parse('hacs.json 의 homeassistant 는 지난 릴리스에 "{at_tag}" 이고 지금 "{now}" 이며 다른 값은 {others} 다'))
+def hacs_min_at_tag_and_now(world, at_tag, now, others):
+    def with_min(base, value):
+        data = {k: v for k, v in base.items() if k != "homeassistant"}
+        return data if value == NO_FILES else {**data, "homeassistant": value}
+
+    world["hacs_at_tag"] = with_min(PREV_HACS, at_tag)
+    current = with_min(PREV_HACS, now)
+    if others == "name 다름":
+        current["name"] = "KMA Weather"
+    else:
+        assert others == "같음", others
+    write_hacs(world, current)
+    set_change_routes(world)
 
 
 @given(parsers.parse('"{api}" API 가 실패한다'))
@@ -102,9 +132,11 @@ def api_fails(world, api):
     write_manifest(world["dir"], json.dumps({**PREV_MANIFEST, "version": "2.3.2"}))
     compare = "exit 1" if api == "compare" else respond_json(world["compare"])
     contents = "exit 1" if api == "contents" else respond_json(PREV_MANIFEST)
+    write_hacs(world, PREV_HACS)
     world["gh"] = gh_dispatch([
         (f"/compare/{PREV_TAG}...{RUN_SHA}", compare),
         (f"/contents/{MANIFEST_PATH}?ref={PREV_TAG}", contents),
+        (f"/contents/hacs.json?ref={PREV_TAG}", respond_json(PREV_HACS)),
     ])
 
 
@@ -113,6 +145,12 @@ def indented_manifest(world, version):
     world["manifest_text"] = INDENTED_MANIFEST.format(version=version)
     world["manifest"] = write_manifest(world["dir"], world["manifest_text"])
     world["env"]["OLD_VERSION"] = version
+
+
+@given(parsers.parse('hacs.json 의 homeassistant 가 "{version}" 이다'))
+def hacs_json_min_version(world, version):
+    world["hacs_text"] = json.dumps({"name": "KMA Smart Weather", "homeassistant": version}, indent=2) + "\n"
+    (world["dir"] / "hacs.json").write_text(world["hacs_text"], encoding="utf-8")
 
 
 @given(parsers.parse("지금 main 이 {which} 커밋을 가리킨다"))
@@ -134,7 +172,7 @@ def run_step(world, name):
 @when(parsers.parse('"{name}" 단계를 실행한다'))
 def run_named_step(world, name):
     if name == "main을 버전 커밋으로 옮기기":
-        world["env"].update({"TARGET": VERSION_COMMIT, "TAG": "v2.3.2"})
+        world["env"].update({"TARGET": VERSION_COMMIT, "TAG": "v2.3.2", "MIN_HA": "2026.12.0"})
         if world["gh"] == "exit 1":  # 실패 조건이 없으면 호출을 기록만 하고 성공한다
             world["gh"] = gh_dispatch([("git/refs/heads/main", "true")])
     run_step(world, name)
@@ -233,13 +271,16 @@ def only_version_changed(world, version):
     assert world["manifest"].read_text(encoding="utf-8") == expected
 
 
-@then("실행한 커밋의 트리 위에 manifest.json 만 바꾼 트리를 보낸다")
+@then("실행한 커밋의 트리 위에 manifest.json 과 hacs.json 만 바꾼 트리를 보낸다")
 def sent_tree(world):
     assert world["result"].returncode == 0, world["result"].stderr
     tree = json.loads((world["dir"] / "sent-tree.json").read_text(encoding="utf-8"))
     assert tree == {
         "base_tree": "base-tree",
-        "tree": [{"path": MANIFEST_PATH, "mode": "100644", "type": "blob", "content": world["manifest_text"]}],
+        "tree": [
+            {"path": MANIFEST_PATH, "mode": "100644", "type": "blob", "content": world["manifest_text"]},
+            {"path": "hacs.json", "mode": "100644", "type": "blob", "content": world["hacs_text"]},
+        ],
     }
 
 
@@ -259,6 +300,36 @@ def main_fast_forward(world):
     assert "force=false" in calls
 
 
+@then(parsers.parse('그 PR 에서 hacs.json 의 homeassistant 도 "{version}" 으로 바꾸라는 안내가 남는다'))
+def hacs_in_merge_hint(world, version):
+    assert f"hacs.json 의 homeassistant 도 {version} 으로 바꾸세요" in world["result"].stdout
+
+
 @then(parsers.parse('"{version}" 로 올리는 PR 을 머지하라는 안내가 남는다'))
 def merge_pr_hint(world, version):
     assert f"manifest.json 버전을 {version} 로 올리는 PR 을 머지하세요" in world["result"].stdout
+
+
+def pytest_test_steps():
+    workflow = yaml.safe_load(PYTEST_WORKFLOW.read_text(encoding="utf-8"))
+    return [step.get("name") or step.get("uses") for step in workflow["jobs"]["test"]["steps"]], workflow
+
+
+@then(parsers.parse('Pytest 의 test 작업은 의존성을 설치한 뒤 "{name}" 단계를 실행한다'))
+def notice_step_after_install(name):
+    names, _ = pytest_test_steps()
+    assert name in names, names
+    assert names.index(name) > names.index("Install Python dependencies"), names
+
+
+@then(parsers.parse('"{name}" 단계는 설치된 homeassistant 버전을 ha-tested-version 제목의 notice 로 남긴다'))
+def notice_step_prints_version(name):
+    import importlib.metadata
+    import subprocess
+
+    _, workflow = pytest_test_steps()
+    step = next(s for s in workflow["jobs"]["test"]["steps"] if s.get("name") == name)
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    installed = importlib.metadata.version("homeassistant")
+    assert result.stdout.strip() == f"::notice title=ha-tested-version::{installed}"
