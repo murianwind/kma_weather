@@ -465,24 +465,29 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
         weather["observation_condition"] = obs_cond
         weather["observation_attrs"] = obs_attrs
 
-    def _previous_warning(self, data: dict) -> str | None:
-        """직전에 보여 준 특보. 기상특보 API 가 중지(승인 목록에서 빠짐)됐으면 해제를 확인할 길이 없어 None."""
+    def _previous_warning(self, data: dict, warn_area_code: str | None) -> str | None:
+        """직전에 보여 준 특보. 기상특보 API 가 중지(승인 목록에서 빠짐)됐으면 해제를 확인할 길이 없어 None,
+        특보구역이 바뀌었으면 다른 지역의 특보라 None."""
         if "warning" not in self.api._approved_apis:
             return None
-        return (data.get("weather") or {}).get("warning")
+        weather = data.get("weather") or {}
+        if weather.get("warning_area_code", warn_area_code) != warn_area_code:
+            return None
+        return weather.get("warning")
 
-    def _failed_update_keeping_warning(self, new_data: dict) -> dict:
+    def _failed_update_keeping_warning(self, new_data: dict, warn_area_code: str | None) -> dict:
         """단기예보를 받지 못한 갱신: 실패로 기록하되, 특보는 이번 조회 결과를 따른다(_warning_to_show).
 
         특보는 안전 정보라 직전 값을 계속 보여 주면 새로 발효된 특보를 놓친다.
         실패 표시와 업데이트 시각은 그대로 두고 특보 값만 바꾼다.
         """
         fallback = self._failed_update()
-        prev_warning = fallback.get("weather", {}).get("warning")
-        warning = _warning_to_show((new_data.get("weather") or {}).get("warning"), self._previous_warning(fallback))
-        if warning == prev_warning:
+        prev = fallback.get("weather", {})
+        warning = _warning_to_show(
+            (new_data.get("weather") or {}).get("warning"), self._previous_warning(fallback, warn_area_code))
+        if warning == prev.get("warning") and prev.get("warning_area_code", warn_area_code) == warn_area_code:
             return fallback
-        updated = {**fallback, "weather": {**fallback.get("weather", {}), "warning": warning}}
+        updated = {**fallback, "weather": {**prev, "warning": warning, "warning_area_code": warn_area_code}}
         self._cached_data = updated
         return updated
 
@@ -562,7 +567,9 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     prev = self._cached_data or {}
                     weather = {
                         "address": received.get("address"),
-                        "warning": _warning_to_show(received.get("warning"), self._previous_warning(prev)),
+                        "warning": _warning_to_show(
+                            received.get("warning"), self._previous_warning(prev, warn_area_code)),
+                        "warning_area_code": warn_area_code,
                     }
                     # 관측 조건: 중기예보만 중지면 단기예보는 정상이라 이번 현재 날씨·풍속으로 판단한다(결과에는 넣지 않음).
                     # 단기예보가 중지면 현재 날씨를 알 수 없어 천문 정보만으로 판단한다(천문 액션의 "천문만"과 같음).
@@ -593,12 +600,13 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     _LOGGER.warning("단기예보를 받지 못해 이번 갱신은 실패로 처리합니다 (직전 값 유지)")
                     # 이번 주기의 호출 수·새 승인·측정소·중기예보 캐시는 실패와 무관하게 남긴다.
                     await self._save_stores()
-                    return self._failed_update_keeping_warning(new_data)
+                    return self._failed_update_keeping_warning(new_data, warn_area_code)
 
                 weather = new_data.setdefault("weather", {})
                 # 특보만 확인하지 못한 갱신에서도 발효 중이던 특보는 남긴다 (self._cached_data 를 바꾸기 전에 읽는다).
                 weather["warning"] = _warning_to_show(
-                    weather.get("warning"), self._previous_warning(self._cached_data or {}))
+                    weather.get("warning"), self._previous_warning(self._cached_data or {}, warn_area_code))
+                weather["warning_area_code"] = warn_area_code
 
                 if "raw_forecast" in new_data:
                     temp_changed = self._update_daily_temperatures(new_data["raw_forecast"])
