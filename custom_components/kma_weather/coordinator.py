@@ -568,6 +568,10 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     # 단기예보가 중지면 현재 날씨를 알 수 없어 천문 정보만으로 판단한다(천문 액션의 "천문만"과 같음).
                     observed = {} if short_unsub else {k: received.get(k) for k in _OBSERVATION_WEATHER_KEYS}
                     self._add_update_info(weather, curr_lat, curr_lon, nx, ny, warn_area_code, observed)
+                    # 중기예보만 중지된 갱신에서 단기예보도 받지 못했으면 갱신 실패다: 업데이트 시각은 직전 값을 남긴다.
+                    short_failed = bool(new_data.get("_short_failed"))
+                    if short_failed:
+                        weather["last_updated"] = (prev.get("weather") or {}).get("last_updated")
                     stopped = {
                         "weather": weather,
                         "air": prev.get("air", {}),
@@ -577,7 +581,10 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     self._cached_data = stopped
                     # 중지 판정(승인 목록에서 빠짐)과 호출 수를 남겨, 재시작 때 중지된 API 가 되살아나지 않게 한다.
                     await self._save_stores()
-                    self.update_failed = False   # 응답은 정상으로 왔다 (중지 상태는 API_중지_감지 속성으로 알린다)
+                    if short_failed:
+                        self._failed_update()   # 실패 표시와 실패 시각만 기록한다 (돌려주는 데이터는 위의 stopped)
+                    else:
+                        self.update_failed = False   # 응답은 정상으로 왔다 (중지 상태는 API_중지_감지 속성으로 알린다)
                     self.async_update_listeners()
                     return stopped
 
@@ -589,6 +596,9 @@ class KMAWeatherUpdateCoordinator(AstronomyMixin, AreaCodeMixin, ApiCallCounterM
                     return self._failed_update_keeping_warning(new_data)
 
                 weather = new_data.setdefault("weather", {})
+                # 특보만 확인하지 못한 갱신에서도 발효 중이던 특보는 남긴다 (self._cached_data 를 바꾸기 전에 읽는다).
+                weather["warning"] = _warning_to_show(
+                    weather.get("warning"), self._previous_warning(self._cached_data or {}))
 
                 if "raw_forecast" in new_data:
                     temp_changed = self._update_daily_temperatures(new_data["raw_forecast"])

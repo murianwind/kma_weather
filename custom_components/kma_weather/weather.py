@@ -8,6 +8,7 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfSpeed,
 )
+from homeassistant.core import callback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import DeviceInfo
 from .const import DOMAIN, entity_prefix, safe_float
@@ -43,6 +44,12 @@ class KMAWeather(CoordinatorEntity, WeatherEntity):
             manufacturer="Murianwind",
             model="integration"
         )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """갱신되면 상태를 기록하고, 예보를 구독 중인 화면에도 새 예보를 보낸다."""
+        super()._handle_coordinator_update()
+        self.hass.async_create_task(self.async_update_listeners(None))
 
     def _get_safe_val(self, key):
         """weather dict에서 키 값을 꺼낸다. safe_float/int 변환은 호출부에서 처리."""

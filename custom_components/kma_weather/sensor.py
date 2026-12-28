@@ -256,12 +256,13 @@ class KMACustomSensor(CoordinatorEntity, SensorEntity):
                 cond = w.get("observation_condition", "")
                 if day_night == "주간":
                     return "mdi:weather-sunny"
-                if weather_state in ("rainy", "pouring", "snowy", "snowy-rainy", "cloudy", "강수", "흐림"):
-                    return self._OBSERVATION_ICONS_BY_REASON.get(
-                        "강수" if weather_state in ("rainy","pouring","snowy","snowy-rainy") else "흐림",
-                        self._attr_icon
-                    )
-                return self._OBSERVATION_ICONS_BY_CONDITION.get(cond, self._attr_icon)
+                # 속성의 날씨는 한글이므로 HA 표준 상태로 바꿔 판단한다.
+                condition = KMAWeatherAPI.kor_to_condition(weather_state)
+                if condition in ("rainy", "pouring", "snowy", "snowy-rainy"):
+                    return self._OBSERVATION_ICONS_BY_REASON["강수"]
+                if condition == "cloudy":
+                    return self._OBSERVATION_ICONS_BY_REASON["흐림"]
+                return self._OBSERVATION_ICONS_BY_CONDITION.get(cond.removesuffix("(은하수)"), self._attr_icon)
 
             elif self._type == "pollen":
                 pollen = self.coordinator.data.get("pollen")
