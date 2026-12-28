@@ -62,6 +62,10 @@ def this_outcome(world, outcome):
             "raw_forecast": {}, "_short_failed": True})
     elif outcome == "미신청 응답을 받는다":
         coord.api.fetch_data = AsyncMock(return_value={**SUCCESS, "_short_unsubscribed": True})
+    elif outcome == "중기예보는 미신청이고 단기예보를 받지 못한다":
+        coord.api.fetch_data = AsyncMock(return_value={
+            "weather": {"TMP": None}, "air": {}, "pollen": None, "raw_forecast": {},
+            "_mid_unsubscribed": True, "_short_failed": True})
     else:
         assert outcome == "성공한다"
 
@@ -78,6 +82,18 @@ def previous_warning(world, warning):
     world.coord._cached_data = {"weather": {"TMP": 25, "warning": warning}, "air": {}}
 
 
+@given("그 특보는 다른 특보구역의 것이다")
+def warning_from_other_area(world):
+    world.coord._cached_data["weather"]["warning_area_code"] = "L0000000"
+
+
+@given("이번 갱신에서는 단기예보 미신청이고 특보는 받지 못한다")
+def unsubscribed_and_warning_failed(world):
+    world.coord.api.fetch_data = AsyncMock(return_value={
+        "weather": {"warning": None}, "air": {}, "pollen": None,
+        "raw_forecast": {}, "_short_unsubscribed": True})
+
+
 @given(parsers.parse('기상특보 API 승인 상태는 "{state}"이다'))
 def warning_approval(world, state):
     if state == "승인":
@@ -87,10 +103,17 @@ def warning_approval(world, state):
 
 
 @given("이번 갱신에서는 단기예보와 특보를 모두 받지 못한다")
+@when("이번 갱신에서는 단기예보와 특보를 모두 받지 못한다")
 def short_and_warning_failed(world):
     world.coord.api.fetch_data = AsyncMock(return_value={
         "weather": {"TMP": None, "warning": None}, "air": {}, "pollen": None,
         "raw_forecast": {}, "_short_failed": True})
+
+
+@given("이번 갱신에서는 단기예보는 성공하고 특보는 받지 못한다")
+def warning_failed_only(world):
+    world.coord.api.fetch_data = AsyncMock(side_effect=lambda **_: {
+        "weather": {"TMP": 30, "warning": None}, "air": {}, "pollen": None, "raw_forecast": {}})
 
 
 @given("아직 받아 둔 데이터가 없다")
@@ -155,6 +178,11 @@ def result_temperature(world, temp):
 @then(parsers.parse('결과의 특보는 "{warning}"이다'))
 def result_warning(world, warning):
     assert world.result["weather"].get("warning") == (None if warning == "(없음)" else warning)
+
+
+@then(parsers.parse('중지된 API 는 "{name}"이다'))
+def stopped_api(world, name):
+    assert world.coord.stopped_api == name
 
 
 @then("저장소마다 쓰기를 시도했다")

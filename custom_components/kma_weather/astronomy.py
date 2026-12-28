@@ -445,18 +445,6 @@ class AstronomyMixin:
             obs_dt = eval_dt or datetime(
                 target_date.year, target_date.month, target_date.day, 12, 0, tzinfo=tz)
             obs_cond, obs_attrs = self._eval_observation(weather_for_obs, obs_dt, lat, lon)
-            try:
-                from skyfield.api import Star as _Star
-                _mw_center = _Star(ra_hours=(17 + 45/60 + 40.04/3600),
-                                   dec_degrees=-(29 + 0/60 + 28.1/3600))
-                t_eval = self._sf_ts.from_datetime(obs_dt)
-                sf_loc_action = _wgs84.latlon(lat, lon)
-                mw_astr = (self._sf_eph["Earth"] + sf_loc_action).at(t_eval).observe(_mw_center)
-                mw_alt_action, _, _ = mw_astr.apparent().altaz()
-                result["milkyway_altitude"] = round(mw_alt_action.degrees, 1)
-            except Exception:
-                result["milkyway_altitude"] = None
-
             result["observation_condition"] = obs_cond
             result["observation_attrs"]     = obs_attrs
             result["weather_source"]        = weather_source

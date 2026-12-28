@@ -236,3 +236,10 @@ def first_device_skips_api(world):
 @then("단기예보 조회 실패 경고는 남지 않았다")
 def no_short_failure_warning(caplog):
     assert not [r for r in caplog.records if "천문 액션 단기예보 조회 실패" in r.getMessage()]
+
+
+@then(parsers.parse('결과에 "{absent}" 값은 없고 관측 조건 속성에 "{present}"가 있다'))
+def milkyway_only_in_attrs(world, absent, present):
+    assert "error" not in world["result"]
+    assert absent not in world["result"]
+    assert present in world["result"]["observation_attrs"]

@@ -170,3 +170,46 @@ def sensor_attributes(hass, suffix, datatable):
 def api_calls_attributes(hass):
     attributes = sensor(hass, "api_calls_today").attributes
     assert all(attributes.get(key) == 0 for key in API_KEYS) and "집계일" in attributes
+
+
+# ── 예보 구독 (점검 이슈 #115) ────────────────────────────────────────────────
+NEW_FORECAST = [{"datetime": "2026-12-29T12:00:00+09:00", "condition": "snowy",
+                 "native_temperature": -3.0, "native_templow": -9.0}]
+
+
+@given("하루 예보를 구독하고 있다")
+def subscribe_daily_forecast(hass, world):
+    run_on(hass, hass.async_block_till_done())
+    entity = hass.data["weather"].get_entity(f"weather.{PREFIX}_weather")
+    world.pushed = []
+    entity.async_subscribe_forecast("daily", world.pushed.append)
+
+
+@when("예보가 바뀐 데이터로 갱신된다")
+def forecast_changes(hass, world):
+    data = world.coordinator.data
+
+    async def update():
+        world.coordinator.async_set_updated_data(
+            {**data, "weather": {**data["weather"], "forecast_daily": NEW_FORECAST}})
+        await hass.async_block_till_done()
+    run_on(hass, update())
+
+
+@then("구독자는 바뀐 예보를 받는다")
+def subscriber_receives(world):
+    assert world.pushed, "구독자에게 아무것도 보내지 않았다"
+    assert [item["condition"] for item in world.pushed[-1]] == ["snowy"]
+
+
+@when("데이터 변경 없이 알림이 온다")
+def notify_without_change(hass, world):
+    async def notify():
+        world.coordinator.async_update_listeners()
+        await hass.async_block_till_done()
+    run_on(hass, notify())
+
+
+@then("구독자는 예보를 한 번만 받는다")
+def subscriber_receives_once(world):
+    assert len(world.pushed) == 1, world.pushed

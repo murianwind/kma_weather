@@ -74,3 +74,17 @@ def test_sensor_does_not_restore_previous_state():
 
     assert not issubclass(KMACustomSensor, RestoreEntity)
     assert "async_added_to_hass" not in KMACustomSensor.__dict__
+
+
+@pytest.mark.parametrize("row", table_params(read_csv("observation_icon.csv"), lambda r: r["분류"]))
+def test_observation_condition_icon(row):
+    """
+    [Given] 관측 조건 등급과 속성(한글 날씨, 주야간)
+    [When]  아이콘을 읽는다
+    [Then]  강수·흐림은 날씨 아이콘, 그 밖에는 "(은하수)" 를 뺀 등급의 아이콘
+    """
+    weather = {"observation_condition": row["등급"],
+               "observation_attrs": {"날씨": row["날씨"], "주야간": row["주야간"]}}
+    sensor = make_sensor("observation_condition", {"weather": weather, "air": {}, "pollen": {}})
+
+    assert sensor.icon == row["기대_아이콘"]
