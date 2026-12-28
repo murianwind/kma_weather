@@ -200,3 +200,16 @@ def forecast_changes(hass, world):
 def subscriber_receives(world):
     assert world.pushed, "구독자에게 아무것도 보내지 않았다"
     assert [item["condition"] for item in world.pushed[-1]] == ["snowy"]
+
+
+@when("데이터 변경 없이 알림이 온다")
+def notify_without_change(hass, world):
+    async def notify():
+        world.coordinator.async_update_listeners()
+        await hass.async_block_till_done()
+    run_on(hass, notify())
+
+
+@then("구독자는 예보를 한 번만 받는다")
+def subscriber_receives_once(world):
+    assert len(world.pushed) == 1, world.pushed

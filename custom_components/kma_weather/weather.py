@@ -32,6 +32,7 @@ class KMAWeather(CoordinatorEntity, WeatherEntity):
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator)
+        self._sent_forecasts = None
         prefix = entity_prefix(entry)
 
         self.entity_id = f"weather.{prefix}_weather"
@@ -47,9 +48,16 @@ class KMAWeather(CoordinatorEntity, WeatherEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """갱신되면 상태를 기록하고, 예보를 구독 중인 화면에도 새 예보를 보낸다."""
+        """갱신되면 상태를 기록하고, 예보가 바뀌었으면 구독 중인 화면에도 새 예보를 보낸다.
+
+        알림은 API 호출 횟수만 늘어도 오므로, 마지막으로 보낸 예보와 같으면 보내지 않는다.
+        """
         super()._handle_coordinator_update()
-        self.hass.async_create_task(self.async_update_listeners(None))
+        weather = (self.coordinator.data or {}).get("weather", {})
+        forecasts = tuple(weather.get(key) for key in ("forecast_daily", "forecast_twice_daily", "forecast_hourly"))
+        if forecasts != self._sent_forecasts:
+            self._sent_forecasts = forecasts
+            self.hass.async_create_task(self.async_update_listeners(None))
 
     def _get_safe_val(self, key):
         """weather dict에서 키 값을 꺼낸다. safe_float/int 변환은 호출부에서 처리."""
