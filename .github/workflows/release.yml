@@ -13,6 +13,8 @@ name: Release
 #   RELEASE_TOKEN 으로 받아 쓴다. 나머지 단계는 워크플로 기본 토큰을 쓴다.
 #   시크릿이 없거나 토큰을 쓸 수 없으면(만료 등) 아무것도 바꾸기 전에 첫 단계에서 멈춘다.
 # - 릴리스 노트를 비우면 지난 릴리스 이후 머지된 PR 목록으로 자동 작성한다.
+# - 설치용 zip(통합 폴더 안의 내용물)을 릴리스를 만드는 같은 명령으로 첨부한다. 마켓플레이스가 이 zip 을 내려받아
+#   설치하므로 다운로드 수가 집계된다. zip 을 만들지 못하면 릴리스를 만들지 않는다.
 # - 버전 커밋에는 hacs.json 의 최소 HA 버전(homeassistant)도 함께 넣는다. 값은 이 커밋의 테스트 검사(Pytest 의 test)가
 #   시험한 HA 버전의 그 달 .0이다(2026.12.3 → 2026.12.0). 이미 더 높은 값이 있으면 그대로 둔다.
 #   테스트 검사에 시험한 버전 기록이 없으면 아무것도 바꾸지 않고 멈춘다(테스트를 다시 실행하면 기록이 생긴다).
@@ -50,6 +52,8 @@ env:
   # 시험한 HA 버전을 남기는 테스트 검사 이름(Pytest 의 test). 매트릭스로 바꾸면 "test (값)" 도 함께 읽는다.
   TEST_CHECKS: "test"
   HACS_JSON: hacs.json
+  # 릴리스에 첨부하는 설치용 zip 이름. hacs.json 의 filename 과 같아야 한다(tests 가 확인).
+  ASSET: kma_weather.zip
 
 defaults:
   run:
@@ -269,6 +273,14 @@ jobs:
           commit="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/commits" --input "$RUNNER_TEMP/commit.json" --jq '.sha')"
           echo "sha=$commit" >> "$GITHUB_OUTPUT"
 
+      - name: 설치용 zip 만들기
+        id: package
+        run: |
+          # 마켓플레이스는 이 zip 을 custom_components/<도메인>/ 에 바로 풀므로, 통합 폴더 안의 내용물을 최상위에 담는다.
+          # 버전을 올린 작업 공간을 묶으므로 zip 의 manifest.json 버전이 태그와 같다.
+          cd "$(dirname "$MANIFEST")"
+          zip -q -r "$RUNNER_TEMP/$ASSET" . -x '*__pycache__*' '*.pyc'
+
       - name: main이 실행한 커밋 그대로인지 확인
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,7 +313,7 @@ jobs:
           else
             args+=(--generate-notes)
           fi
-          gh release create "$TAG" "${args[@]}"
+          gh release create "$TAG" "$RUNNER_TEMP/$ASSET" "${args[@]}"
           echo "릴리스 $TAG 를 만들었습니다: $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: main을 버전 커밋으로 옮기기
