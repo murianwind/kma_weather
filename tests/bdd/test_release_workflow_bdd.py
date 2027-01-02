@@ -1,6 +1,8 @@
 """BDD: 릴리스 워크플로 — features/release_workflow.feature (실제 release.yml 단계를 가짜 gh 로 실행)"""
 import json
 import shlex
+import shutil
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -12,6 +14,7 @@ from testkit.workflow_steps import (
     MANIFEST_PATH,
     PYTEST_WORKFLOW,
     RELEASE_WORKFLOW,
+    ROOT,
     read_outputs,
     release_step,
     release_steps,
@@ -29,6 +32,8 @@ PREV_TAG = "v2.3.1"
 NO_FILES = "(없음)"
 PREV_MANIFEST = {"domain": "kma_weather", "version": "2.3.1", "requirements": ["aiohttp>=3.9.0"]}
 PREV_HACS = {"name": "KMA Smart Weather", "render_readme": True, "homeassistant": "2026.11.0"}
+COMPONENT = ROOT / "custom_components" / "kma_weather"
+ASSET = "kma_weather.zip"
 INDENTED_MANIFEST = '{{\n  "domain": "kma_weather",\n  "version": "{version}",\n  "requirements": []\n}}\n'
 
 
@@ -333,3 +338,94 @@ def notice_step_prints_version(name):
     assert result.returncode == 0, result.stderr
     installed = importlib.metadata.version("homeassistant")
     assert result.stdout.strip() == f"::notice title=ha-tested-version::{installed}"
+
+
+# ── 설치용 zip ───────────────────────────────────────────────────────────────
+def work_component(world):
+    return world["dir"] / "custom_components" / "kma_weather"
+
+
+@given("통합 폴더에 캐시 파일이 섞여 있다")
+def component_with_caches(world):
+    target = work_component(world)
+    shutil.copytree(COMPONENT, target, ignore=shutil.ignore_patterns("__pycache__"))
+    (target / "__pycache__").mkdir()
+    (target / "__pycache__" / "sensor.cpython-314.pyc").write_bytes(b"cache")
+    (target / "stray.pyc").write_bytes(b"cache")
+
+
+@given("통합 폴더가 비어 있다")
+def empty_component(world):
+    work_component(world).mkdir(parents=True)
+
+
+@given(parsers.parse('통합 폴더의 manifest.json 의 version 이 "{version}" 이다'))
+def component_version(world, version):
+    path = work_component(world) / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8")) | {"version": version}
+    write_manifest(world["dir"], json.dumps(manifest))
+
+
+@given("설치용 zip 을 만들었다")
+def zip_built(world):
+    component_with_caches(world)
+    run_step(world, "설치용 zip 만들기")
+    assert world["result"].returncode == 0, world["result"].stderr
+    world["env"].update({
+        "TAG": "v2.4.0", "TARGET": VERSION_COMMIT, "TITLE_SUFFIX": "", "NOTES": "- fixed",
+        "GITHUB_STEP_SUMMARY": str(world["dir"] / "summary"),
+    })
+    world["gh"] = gh_dispatch([("release create", "true"), ("release view", "echo https://example.invalid")])
+
+
+@then("zip 최상위에 통합 파일이 있고 custom_components 경로와 캐시 파일은 없다")
+def zip_layout(world):
+    assert world["result"].returncode == 0, world["result"].stderr
+    with zipfile.ZipFile(world["dir"] / ASSET) as archive:
+        names = {name for name in archive.namelist() if not name.endswith("/")}
+    expected = {
+        path.relative_to(COMPONENT).as_posix()
+        for path in COMPONENT.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+    assert {"manifest.json", "__init__.py"} <= names
+    assert names == expected
+
+
+@then(parsers.parse('zip 안의 manifest.json 의 version 은 "{version}" 다'))
+def zip_manifest_version(world, version):
+    assert world["result"].returncode == 0, world["result"].stderr
+    with zipfile.ZipFile(world["dir"] / ASSET) as archive:
+        assert json.loads(archive.read("manifest.json"))["version"] == version
+
+
+@then("릴리스를 만드는 명령에 설치용 zip 이 첨부된다")
+def zip_attached(world):
+    assert world["result"].returncode == 0, world["result"].stderr
+    calls = (world["dir"] / "gh-calls.log").read_text(encoding="utf-8")
+    assert f"release create v2.4.0 {world['dir'] / ASSET} " in calls
+
+
+@then("zip 단계는 실패한다")
+def zip_step_fails(world):
+    assert world["result"].returncode != 0, world["result"].stdout
+
+
+@then("릴리스 단계는 앞 단계가 실패하면 실행되지 않는다")
+def release_skipped_after_failure():
+    names = [step.get("name") for step in release_steps()]
+    assert names.index("설치용 zip 만들기") < names.index("릴리스 만들기")
+    assert "if" not in release_step("릴리스 만들기")
+    assert "continue-on-error" not in release_step("설치용 zip 만들기")
+
+
+@then(parsers.parse('hacs.json 의 filename "{name}" 은 워크플로의 ASSET 과 같고 zip_release 다'))
+def hacs_installs_zip(name):
+    hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
+    assert hacs["zip_release"] is True
+    assert hacs["filename"] == name == release_workflow()["env"]["ASSET"]
+
+
+@then("hacs.json 은 기본 브랜치를 숨긴다")
+def hacs_hides_default_branch():
+    assert json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))["hide_default_branch"] is True

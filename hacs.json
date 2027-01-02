@@ -1,7 +1,9 @@
 {
   "name": "KMA Smart Weather",
   "content_in_root": false,
-  "zip_release": false,
+  "zip_release": true,
   "render_readme": true,
-  "homeassistant": "2026.12.0"
+  "homeassistant": "2026.12.0",
+  "filename": "kma_weather.zip",
+  "hide_default_branch": true
 }
